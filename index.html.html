@@ -248,17 +248,22 @@
         fotoBase64: fotoBase64,
         diinputOleh: document.getElementById('diinputOleh').value.trim()
       };
-      fetch(API_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
+      fetch(API_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+    })
         .then(function () {
-          e.target.reset(); 
+          e.target.reset();
           fotoBase64 = '';
           document.getElementById('fotoPreview').classList.add('hidden');
-          msg.innerText = 'Terkirim, memuat ulang...';
-          setTimeout(function () { loadData(); showTab('diagram'); msg.innerText = ''; }, 2500);
+          msg.innerText = 'Permintaan terkirim, cek sheet Anggota...';
+          setTimeout(function () { loadData(); }, 2500);
+        })
+        .catch(function (err) {
+          msg.innerText = 'Gagal kirim: ' + err.message;
         });
-      .catch(function (err) {
-        msg.innerText = 'Gagal kirim: ' + err.message;
-      });
 
     document.getElementById('btn-pdf').addEventListener('click', function () {
       renderTree();
@@ -270,7 +275,7 @@
         var r = Math.min((pw - 32) / canvas.width, (ph - 32) / canvas.height);
         pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pw - canvas.width * r) / 2, (ph - canvas.height * r) / 2, canvas.width * r, canvas.height * r);
         pdf.save('SilsilahKu.pdf');
-      }).catch(function () { window.print(); });
+      .catch(function () { window.print(); });
     });
 
     loadData();
