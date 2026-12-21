@@ -9,14 +9,16 @@ export default async function handler(req,res) {
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url || '')) return fail(503,'Periksa APPS_SCRIPT_URL di Vercel lalu deploy ulang.');
   const options = {method:req.method,signal:AbortSignal.timeout(25000)};
   let deletion = false;
+  let editing = false;
   let targetId;
   if (req.method === 'POST') {
     let data = req.body;
     try { if (typeof data === 'string') data = JSON.parse(data); } catch { return fail(400,'JSON tidak valid.'); }
     deletion = data?.action === 'deleteMember';
-    if (deletion) {
+    editing = data?.action === 'editMember';
+    if (deletion || editing) {
       targetId = data.id;
-      if (![data.id,data.nama,data.pin].every(v=>typeof v === 'string' && v.length)) return fail(400,'Lengkapi identitas anggota dan PIN admin.');
+      if (![data.id,editing ? data.editVersion : data.nama,data.pin].every(v=>typeof v === 'string' && v.length)) return fail(400,'Lengkapi identitas anggota dan PIN admin.');
     } else if (!data || typeof data.nama !== 'string' || !data.nama.trim() || typeof data.diinputOleh !== 'string' || !data.diinputOleh.trim() || !['Laki-laki','Perempuan'].includes(data.gender)) return fail(400,'Lengkapi nama, jenis kelamin dan penginput.');
     options.headers = {'Content-Type':'text/plain;charset=utf-8'};
     options.body = JSON.stringify(data);
@@ -26,16 +28,18 @@ export default async function handler(req,res) {
     const response = await fetch(url,options);
     if (!response.ok) return fail(502,'Google Apps Script mengembalikan HTTP '+response.status+'.');
     const result = await response.json();
-    if (deletion) {
-      if (result?.deletedId === targetId && result.ok === true) return res.status(200).json({ok:true});
+    if (deletion || editing) {
+      if (result?.[editing ? 'updatedId' : 'deletedId'] === targetId && result.ok === true) return res.status(200).json({ok:true});
       const reasons = new Map([
         ['PIN',[403,'PIN admin salah.']],
         ['WAIT',[429,'Terlalu banyak percobaan. Tunggu 15 menit.']],
         ['CONFIG',[503,'Admin perlu mengatur PIN hapus di Apps Script.']],
         ['CHILD',[409,'Anggota ini masih tercatat sebagai orang tua.']],
+        ['PARENT',[409,'Pilihan orang tua tidak valid atau membentuk lingkaran silsilah.']],
+        ['INVALID',[400,'Periksa kembali informasi anggota.']],
         ['TARGET',[409,'Data anggota berubah atau sudah dihapus. Muat ulang daftar.']]
       ]);
-      return fail(...(reasons.get(result?.code) || [502,'Penghapusan belum terkonfirmasi. Periksa daftar anggota.']));
+      return fail(...(reasons.get(result?.code) || [502,'Perubahan belum terkonfirmasi. Periksa daftar anggota.']));
     }
     if (!result || result.error || result.success === false || result.ok === false || ['error','failed'].includes(result.status)) return fail(502,'Google Apps Script melaporkan kesalahan.');
     if (req.method === 'GET') {
