@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SilsilahKu - Pohon Keluarga & Leaderboard</title>
+  <title>SilsilahKu - Pohon Keluarga & Ringkasan Keturunan</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
@@ -94,7 +94,7 @@
         <button type="button" data-tab="pohon" id="btn-pohon" class="px-3 py-1.5 rounded-lg bg-white text-emerald-800 text-sm font-semibold">Silsilah</button>
         <button type="button" data-tab="diagram" id="btn-diagram" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold">Diagram Pohon</button>
         <button type="button" data-tab="input" id="btn-input" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold">Tambah Data</button>
-        <button type="button" data-tab="leaderboard" id="btn-leaderboard" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold">Peringkat</button>
+        <button type="button" data-tab="ringkasan" id="btn-ringkasan" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold">Ringkasan Keturunan</button>
       </nav>
     </div>
   </header>
@@ -103,6 +103,8 @@
     <div id="loading" class="text-center py-8 text-emerald-700 font-semibold hidden">
       Memuat data dari Google Sheets...
     </div>
+
+    <div id="api-banner" class="hidden mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"></div>
 
     <!-- TAB 1: DAFTAR SILSILAH -->
     <section id="tab-pohon" class="space-y-4">
@@ -138,7 +140,7 @@
     <!-- TAB 3: FORM INPUT -->
     <section id="tab-input" class="hidden max-w-xl mx-auto bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
       <h2 class="text-xl font-bold mb-1">Tambah Anggota Keluarga</h2>
-      <p class="text-sm text-slate-500 mb-5">Isi data kerabat Anda agar tercatat di silsilah dan masuk poin leaderboard.</p>
+      <p class="text-sm text-slate-500 mb-5">Isi data kerabat Anda agar tercatat di silsilah dan masuk dalam ringkasan keturunan.</p>
 
       <form id="family-form" class="space-y-4">
         <div>
@@ -173,7 +175,7 @@
         </div>
 
         <div class="pt-2 border-t border-slate-100">
-          <label class="block text-sm font-semibold mb-1 text-emerald-700">Nama Anda (Sebagai Penginput - untuk Leaderboard) *</label>
+          <label class="block text-sm font-semibold mb-1 text-emerald-700">Nama Anda (Sebagai Penginput) *</label>
           <input type="text" id="diinputOleh" required placeholder="Contoh: Rina (Cucu)" class="w-full border border-emerald-300 bg-emerald-50 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
         </div>
 
@@ -184,315 +186,140 @@
       <div id="status-msg" class="mt-4 text-center text-sm font-semibold"></div>
     </section>
 
-    <!-- TAB 4: LEADERBOARD -->
-    <section id="tab-leaderboard" class="hidden max-w-2xl mx-auto">
-      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-amber-500 text-white px-6 py-4">
-          <h2 class="text-xl font-bold">Leaderboard Kontributor</h2>
-          <p class="text-xs text-amber-50">Anggota keluarga paling aktif melengkapi data silsilah</p>
+    <!-- TAB 4: RINGKASAN KETURUNAN -->
+    <section id="tab-ringkasan" class="hidden space-y-6">
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500">Total Anggota</p>
+          <p id="stat-total" class="text-2xl font-bold text-emerald-700 mt-1">0</p>
         </div>
-        <div class="divide-y divide-slate-100" id="leaderboard-list"></div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500">Jumlah Generasi</p>
+          <p id="stat-generasi" class="text-2xl font-bold text-slate-800 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500">Laki-laki / Perempuan</p>
+          <p id="stat-gender" class="text-lg font-bold text-slate-800 mt-1">0 / 0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <p class="text-xs text-slate-500">Tercatat Menikah</p>
+          <p id="stat-menikah" class="text-2xl font-bold text-amber-600 mt-1">0</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-emerald-700 text-white px-6 py-4">
+          <h2 class="text-lg font-bold">Ringkasan Keturunan per Anggota</h2>
+          <p class="text-xs text-emerald-100">Menghitung anak langsung dan total keturunan di bawah setiap cabang</p>
+        </div>
+        <div class="divide-y divide-slate-100" id="summary-list"></div>
       </div>
     </section>
   </main>
 
   <script>
-    // Ganti dengan URL Web App Google Apps Script Anda
-    const API_URL = 'https://script.google.com/macros/s/AKfycbzjQ-vEilwwjzNPacJcd7Nu4i6Jyvt5egWyljWM0ygyphReXAqNFLJn7347slh9omEd/exec;'
+    // Ganti dengan URL Web App Google Apps Script Anda (berakhiran /exec)
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzjQ-vEilwwjzNPacJcd7Nu4i6Jyvt5egWyljWM0ygyphReXAqNFLJn7347slh9omEd/exec
+';
 
     let allMembers = [];
     let currentZoom = 1;
 
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, (m) => ({
+        '&': '&', '<': '<', '>': '>', '"': '"', "'": '''
+      }[m]));
+    }
+
     function switchTab(tab) {
-      ['pohon', 'diagram', 'input', 'leaderboard'].forEach((t) => {
+      const tabs = ['pohon', 'diagram', 'input', 'ringkasan'];
+      tabs.forEach((t) => {
         const sec = document.getElementById('tab-' + t);
         const btn = document.getElementById('btn-' + t);
-        if (sec) sec.classList.add('hidden');
+        if (sec) sec.classList.toggle('hidden', t !== tab);
         if (btn) {
-          btn.classList.remove('bg-white', 'text-emerald-800');
-          btn.classList.add('bg-emerald-600', 'text-white');
+          btn.className = t === tab
+            ? 'px-3 py-1.5 rounded-lg bg-white text-emerald-800 text-sm font-semibold'
+            : 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold';
         }
       });
 
-      const activeSec = document.getElementById('tab-' + tab);
-      const activeBtn = document.getElementById('btn-' + tab);
-      if (activeSec) activeSec.classList.remove('hidden');
-      if (activeBtn) {
-        activeBtn.classList.remove('bg-emerald-600', 'text-white');
-        activeBtn.classList.add('bg-white', 'text-emerald-800');
-      }
-
       if (tab === 'diagram') renderTreeDiagram();
-      if (tab === 'leaderboard') fetchLeaderboard();
+      if (tab === 'ringkasan') renderSummary();
+    }
+
+    function applyZoom() {
+      const wrapper = document.getElementById('tree-wrapper');
+      const label = document.getElementById('zoom-label');
+      if (wrapper) wrapper.style.transform = `scale(${currentZoom})`;
+      if (label) label.innerText = `${Math.round(currentZoom * 100)}%`;
     }
 
     function changeZoom(delta) {
       currentZoom = Math.min(1.5, Math.max(0.5, Number((currentZoom + delta).toFixed(1))));
-      document.getElementById('tree-wrapper').style.transform = `scale(${currentZoom})`;
-      document.getElementById('zoom-label').innerText = `${Math.round(currentZoom * 100)}%`;
+      applyZoom();
     }
 
-    function escapeHtml(str) {
-      return String(str || '').replace(/[&<>"']/g, (m) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[m]));
+    function isValidApiUrl(url) {
+      return typeof url === 'string' && /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url.trim());
     }
 
     async function fetchMembers() {
       const loader = document.getElementById('loading');
-      loader.classList.remove('hidden');
-      try {
-        const res = await fetch(API_URL);
-        const json = await res.json();
-        allMembers = json.data || [];
+      const banner = document.getElementById('api-banner');
+
+      if (!isValidApiUrl(API_URL)) {
+        if (banner) {
+          banner.classList.remove('hidden');
+          banner.innerText = 'API_URL belum diganti dengan URL Web App Google Apps Script (/exec). Tab tetap bisa dipakai, tetapi data belum tersinkronisasi.';
+        }
         renderMembers();
         populateParentSelect();
         renderTreeDiagram();
+        renderSummary();
+        return;
+      }
+
+      if (banner) banner.classList.add('hidden');
+      if (loader) loader.classList.remove('hidden');
+
+      try {
+        const res = await fetch(`${API_URL}?t=${Date.now()}`);
+        const text = await res.text();
+        const json = JSON.parse(text);
+
+        if (!json || json.status !== 'success') {
+          throw new Error((json && json.message) || 'Respon Apps Script tidak valid');
+        }
+
+        allMembers = Array.isArray(json.data) ? json.data : [];
       } catch (err) {
         console.error('Gagal mengambil data:', err);
+        if (banner) {
+          banner.classList.remove('hidden');
+          banner.innerText = `Gagal memuat data dari Google Sheets: ${err.message}. Cek izin "Anyone" dan "New version" pada deployment Apps Script.`;
+        }
       } finally {
-        loader.classList.add('hidden');
+        if (loader) loader.classList.add('hidden');
+        renderMembers();
+        populateParentSelect();
+        renderTreeDiagram();
+        renderSummary();
       }
     }
 
     function renderMembers() {
       const list = document.getElementById('family-list');
-      document.getElementById('total-count').innerText = `${allMembers.length} Anggota`;
+      const count = document.getElementById('total-count');
+      if (count) count.innerText = `${allMembers.length} Anggota`;
+      if (!list) return;
+
       list.innerHTML = '';
-
       if (allMembers.length === 0) {
-        list.innerHTML = '<p class="col-span-full text-center text-slate-400 py-10">Belum ada data. Jadilah yang pertama mengisi silsilah!</p>';
+        list.innerHTML = '<p class="col-span-full text-center text-slate-400 py-10">Belum ada data. Klik "Tambah Data" untuk mengisi silsilah.</p>';
         return;
       }
 
       allMembers.forEach((m) => {
-        const parent = allMembers.find((p) => p.id === m.parentId);
-        const badgeColor = m.gender === 'Laki-laki' ? 'bg-blue-100 text-blue-700' : 'bg-pink-100 text-pink-700';
-
-        list.innerHTML += `
-          <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 hover:border-emerald-300 transition">
-            <div class="flex justify-between items-start mb-2">
-              <h3 class="font-bold text-lg text-slate-800">${escapeHtml(m.nama)}</h3>
-              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${badgeColor}">${escapeHtml(m.gender)}</span>
-            </div>
-            <div class="text-xs text-slate-600 space-y-1">
-              <p><span class="font-semibold">Tgl Lahir:</span> ${escapeHtml(m.tanggalLahir)}</p>
-              <p><span class="font-semibold">Pasangan:</span> ${escapeHtml(m.pasangan)}</p>
-              <p><span class="font-semibold">Anak dari:</span> ${parent ? escapeHtml(parent.nama) : 'Generasi Awal'}</p>
-            </div>
-            <div class="mt-3 pt-2 border-t border-slate-100 text-[10px] text-slate-400">
-              Diinput oleh: <strong class="text-emerald-700">${escapeHtml(m.diinputOleh)}</strong>
-            </div>
-          </div>
-        `;
-      });
-    }
-
-    function renderTreeDiagram() {
-      const wrapper = document.getElementById('tree-wrapper');
-      const note = document.getElementById('orphan-note');
-      note.classList.add('hidden');
-
-      if (!allMembers.length) {
-        wrapper.innerHTML = '<p class="text-center text-slate-400 py-12 text-sm">Belum ada data untuk membentuk diagram pohon.</p>';
-        return;
-      }
-
-      const idSet = new Set(allMembers.map((m) => m.id));
-      const childrenMap = new Map();
-      const roots = [];
-      const fallbackRoots = [];
-
-      allMembers.forEach((m) => childrenMap.set(m.id, []));
-      allMembers.forEach((m) => {
-        if (!m.parentId) roots.push(m);
-        else if (idSet.has(m.parentId)) childrenMap.get(m.parentId).push(m);
-        else fallbackRoots.push(m);
-      });
-
-      const rootNodes = [...roots, ...fallbackRoots];
-      if (fallbackRoots.length > 0) {
-        note.classList.remove('hidden');
-        note.innerText = `Catatan: ${fallbackRoots.length} anggota memiliki ParentID yang tidak ditemukan, sehingga tampil sebagai cabang terpisah.`;
-      }
-
-      const visited = new Set();
-      function buildNodeHtml(node) {
-        if (visited.has(node.id)) return '';
-        visited.add(node.id);
-
-        const kids = (childrenMap.get(node.id) || []).filter((k) => !visited.has(k.id));
-        const borderTone = node.gender === 'Laki-laki' ? 'border-blue-300 bg-blue-50/40' : 'border-pink-300 bg-pink-50/40';
-        const spouseHtml = node.pasangan && node.pasangan !== '-'
-          ? `<div class="text-[11px] text-slate-600 mt-1">Pasangan: ${escapeHtml(node.pasangan)}</div>`
-          : '';
-        const childrenHtml = kids.length ? `<ul>${kids.map(buildNodeHtml).join('')}</ul>` : '';
-
-        return `
-          <li>
-            <div class="w-48 rounded-xl border-2 ${borderTone} px-3 py-2.5 shadow-sm bg-white">
-              <div class="font-bold text-sm text-slate-800 truncate">${escapeHtml(node.nama)}</div>
-              <div class="text-[10px] text-slate-500">${escapeHtml(node.tanggalLahir || '-')}</div>
-              ${spouseHtml}
-            </div>
-            ${childrenHtml}
-          </li>
-        `;
-      }
-
-      wrapper.innerHTML = `<ul>${rootNodes.map(buildNodeHtml).join('')}</ul>`;
-    }
-
-    function populateParentSelect() {
-      const select = document.getElementById('parentId');
-      select.innerHTML = '<option value="">-- Generasi Pertama / Tidak Diketahui --</option>';
-      allMembers.forEach((m) => {
-        select.innerHTML += `<option value="${escapeHtml(m.id)}">${escapeHtml(m.nama)}</option>`;
-      });
-    }
-
-    async function fetchMembers() {
-  const loader = document.getElementById('loading');
-  const list = document.getElementById('family-list');
-  if (loader) loader.classList.remove('hidden');
-
-  try {
-    const res = await fetch(`${API_URL}?t=${Date.now()}`);
-    const text = await res.text();
-    const json = JSON.parse(text);
-
-    if (json.status !== 'success') {
-      throw new Error(json.message || 'Response Apps Script bukan success');
-    }
-
-    allMembers = Array.isArray(json.data) ? json.data : [];
-    renderMembers();
-    populateParentSelect();
-    renderTreeDiagram();
-  } catch (err) {
-    console.error('Gagal mengambil data:', err);
-    if (list) {
-      list.innerHTML = `<p class="col-span-full text-center text-red-600 py-8 text-sm">Gagal memuat data dari Google Sheets: ${escapeHtml(err.message)}</p>`;
-    }
-  } finally {
-    if (loader) loader.classList.add('hidden');
-  }
-}
-
-document.getElementById('family-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById('btn-submit');
-  const msg = document.getElementById('status-msg');
-  btn.disabled = true;
-  btn.innerText = 'Menyimpan...';
-  msg.className = 'mt-4 text-center text-sm font-semibold text-slate-600';
-  msg.innerText = 'Mengirim data...';
-
-  const payload = {
-    nama: document.getElementById('nama').value.trim(),
-    gender: document.getElementById('gender').value,
-    tanggalLahir: document.getElementById('tanggalLahir').value,
-    parentId: document.getElementById('parentId').value,
-    pasangan: document.getElementById('pasangan').value.trim(),
-    diinputOleh: document.getElementById('diinputOleh').value.trim()
-  };
-
-  try {
-    await fetch(API_URL, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
-    });
-
-    msg.className = 'mt-4 text-center text-sm font-semibold text-emerald-700';
-    msg.innerText = 'Data terkirim. Menunggu sinkronisasi Google Sheets...';
-    document.getElementById('family-form').reset();
-
-    await new Promise((r) => setTimeout(r, 2200));
-    await fetchMembers();
-    switchTab('diagram');
-    msg.innerText = '';
-  } catch (err) {
-    msg.className = 'mt-4 text-center text-sm font-semibold text-red-600';
-    msg.innerText = 'Gagal mengirim data: ' + err.message;
-  } finally {
-    btn.disabled = false;
-    btn.innerText = 'Simpan ke SilsilahKu';
-  }
-});
-        data.forEach((item, idx) => {
-          const medal = idx === 0 ? '#1' : idx === 1 ? '#2' : idx === 2 ? '#3' : `#${idx + 1}`;
-          list.innerHTML += `
-            <div class="flex items-center justify-between px-6 py-4 hover:bg-slate-50">
-              <div class="flex items-center gap-3">
-                <span class="text-sm font-bold w-8 text-center text-amber-600">${medal}</span>
-                <span class="font-semibold text-slate-800">${escapeHtml(item.nama)}</span>
-              </div>
-              <span class="bg-emerald-100 text-emerald-800 font-bold text-sm px-3 py-1 rounded-full">${escapeHtml(item.total)} Input</span>
-            </div>
-          `;
-        });
-      } catch (err) {
-        list.innerHTML = '<p class="text-center py-6 text-red-500 text-sm">Gagal memuat leaderboard.</p>';
-      }
-    }
-
-    document.getElementById('nav-tabs').addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-tab]');
-      if (btn) switchTab(btn.dataset.tab);
-    });
-
-    document.getElementById('zoom-out').addEventListener('click', () => changeZoom(-0.1));
-    document.getElementById('zoom-in').addEventListener('click', () => changeZoom(0.1));
-    document.getElementById('zoom-reset').addEventListener('click', () => {
-      currentZoom = 1;
-      document.getElementById('tree-wrapper').style.transform = 'scale(1)';
-      document.getElementById('zoom-label').innerText = '100%';
-    });
-
-    document.getElementById('family-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById('btn-submit');
-      const msg = document.getElementById('status-msg');
-      btn.disabled = true;
-      btn.innerText = 'Menyimpan...';
-      msg.innerText = '';
-
-      const payload = {
-        nama: document.getElementById('nama').value.trim(),
-        gender: document.getElementById('gender').value,
-        tanggalLahir: document.getElementById('tanggalLahir').value,
-        parentId: document.getElementById('parentId').value,
-        pasangan: document.getElementById('pasangan').value.trim(),
-        diinputOleh: document.getElementById('diinputOleh').value.trim()
-      };
-
-      try {
-        await fetch(API_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        msg.className = 'mt-4 text-center text-sm font-semibold text-emerald-700';
-        msg.innerText = 'Data berhasil dikirim! Pohon keluarga sedang diperbarui...';
-        document.getElementById('family-form').reset();
-        setTimeout(() => {
-          fetchMembers();
-          switchTab('diagram');
-          msg.innerText = '';
-        }, 1200);
-      } catch (err) {
-        msg.className = 'mt-4 text-center text-sm font-semibold text-red-600';
-        msg.innerText = 'Terjadi kesalahan saat menyimpan data.';
-      } finally {
-        btn.disabled = false;
-        btn.innerText = 'Simpan ke SilsilahKu';
-      }
-    });
-
-    fetchMembers();
-  </script>
-</body>
-</html>
+        const parent = allMembers.find((p) => String(p.id) === String(m.parentId));
+        const badgeColor = m.gender
