@@ -32,6 +32,10 @@ function card(member, compact) {
   if (!compact) box.append(element('p','Pasangan: '+(member.pasangan || '–')));
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
   if (!compact) {
+    const edit = element('button','Edit informasi');
+    edit.type = 'button';
+    edit.onclick = () => openEdit(member);
+    box.append(edit, document.createTextNode(' '));
     const remove = element('button','Hapus anggota');
     remove.type = 'button';
     remove.onclick = () => openRemoval(member);
@@ -72,6 +76,67 @@ function openRemoval(member) {
     }
   };
   dialog.showModal(); cancel.focus();
+}
+function openEdit(member) {
+  const dialog = element('dialog');
+  dialog.style.cssText = 'width:min(32rem,94vw);max-height:90vh;overflow:auto;border:1px solid #aabdb2;border-radius:.8rem';
+  const form = element('form');
+  const fields = element('fieldset');
+  const title = element('h2','Edit informasi anggota');
+  dialog.setAttribute('aria-label',title.textContent);
+  const initial = new Map();
+  for (const key of ['nama','gender','tempatLahir','tanggalLahir','parentId','pasangan','alamatDomisili']) {
+    const label = $('form').elements[key].closest('label').cloneNode(true);
+    const control = label.querySelector('input,select,textarea');
+    control.removeAttribute('id');
+    control.disabled = false;
+    let value = String(member[key] ?? '');
+    if (value === '-') value = '';
+    if (key === 'tanggalLahir' && value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      control.type = 'text';
+      control.title = 'Untuk mengubah tanggal, gunakan YYYY-MM-DD';
+    }
+    if (control.tagName === 'SELECT' && !Array.from(control.options).some(o=>o.value === value)) {
+      control.add(new Option(value || 'Belum diisi',value));
+    }
+    if (key === 'parentId') {
+      for (const opt of control.options) if (opt.value === String(member.id)) opt.disabled = true;
+    }
+    control.value = value; initial.set(key,control.value); fields.append(label);
+  }
+  const fileLabel = element('label','Ganti foto (opsional)');
+  const file = element('input'); file.type = 'file'; file.accept = 'image/*'; fileLabel.append(file);
+  const pinLabel = element('label','PIN admin');
+  const pin = element('input'); pin.type = 'password'; pin.required = true; pinLabel.append(pin);
+  const submit = element('button','Simpan perubahan');
+  const cancel = element('button','Batal'); cancel.type = 'button';
+  const status = element('p'); status.setAttribute('role','status');
+  fields.append(fileLabel,pinLabel,submit,cancel); form.append(title,fields,status);
+  dialog.append(form); document.body.append(dialog);
+  dialog.onclose = () => dialog.remove();
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (fields.disabled) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (fields.disabled) return;
+    const changes = {};
+    for (const [key,old] of initial) {
+      const value = form.elements[key].value.trim();
+      if (value !== old) changes[key] = value;
+    }
+    if (!Object.keys(changes).length && !file.files.length) { status.textContent = 'Belum ada perubahan.'; return; }
+    fields.disabled = true; status.textContent = 'Menyimpan perubahan…';
+    try {
+      const data = {action:'editMember',id:String(member.id),editVersion:member.editVersion,changes,pin:pin.value};
+      if (file.files.length) data.fotoBase64 = await photoData(file.files[0]);
+      await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      dialog.close(); await load();
+      if ($('retry').hidden) $('notice').textContent = 'Informasi anggota berhasil diperbarui.';
+    } catch (err) {
+      fields.disabled = false; pin.value = ''; status.textContent = err.message;
+    }
+  };
+  dialog.showModal();
 }
 function render(rows) {
   const children = new Map(rows.map(m=>[String(m.id),[]]));
