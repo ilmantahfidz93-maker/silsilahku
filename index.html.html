@@ -558,6 +558,305 @@
 
       fetchMembers();
     });
-<script src="/app.js"></script>
+<script src="/app.js"></script><script>
+(function () {
+  var API_URL = 'GANTI_DENGAN_WEB_APP_URL_APPS_SCRIPT_ANDA';
+  var allMembers = [];
+  var currentZoom = 1;
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, function (m) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+    });
+  }
+
+  function switchTab(tab) {
+    var tabs = ['pohon', 'diagram', 'input', 'ringkasan'];
+    for (var i = 0; i < tabs.length; i++) {
+      var t = tabs[i];
+      var sec = document.getElementById('tab-' + t);
+      var btn = document.getElementById('btn-' + t);
+      if (sec) {
+        if (t === tab) sec.classList.remove('hidden');
+        else sec.classList.add('hidden');
+      }
+      if (btn) {
+        btn.className = t === tab
+          ? 'px-3 py-1.5 rounded-lg bg-white text-emerald-800 text-sm font-semibold'
+          : 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold';
+      }
+    }
+    if (tab === 'diagram') renderTreeDiagram();
+    if (tab === 'ringkasan') renderSummary();
+  }
+
+  function isValidApiUrl(url) {
+    return /^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(String(url || '').trim());
+  }
+
+  function buildHierarchy() {
+    var idSet = {};
+    var childrenMap = {};
+    var roots = [];
+    var fallbackRoots = [];
+    var i, m, id, pid;
+
+    for (i = 0; i < allMembers.length; i++) {
+      id = String(allMembers[i].id);
+      idSet[id] = true;
+      childrenMap[id] = [];
+    }
+    for (i = 0; i < allMembers.length; i++) {
+      m = allMembers[i];
+      pid = String(m.parentId || '').trim();
+      if (!pid) roots.push(m);
+      else if (idSet[pid]) childrenMap[pid].push(m);
+      else fallbackRoots.push(m);
+    }
+    return { childrenMap: childrenMap, rootNodes: roots.concat(fallbackRoots), fallbackCount: fallbackRoots.length };
+  }
+
+  function renderMembers() {
+    var list = document.getElementById('family-list');
+    var count = document.getElementById('total-count');
+    if (count) count.innerText = allMembers.length + ' Anggota';
+    if (!list) return;
+    if (!allMembers.length) {
+      list.innerHTML = '<p class="col-span-full text-center text-slate-400 py-10">Belum ada data.</p>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < allMembers.length; i++) {
+      var m = allMembers[i];
+      var parentName = 'Generasi Awal';
+      for (var j = 0; j < allMembers.length; j++) {
+        if (String(allMembers[j].id) === String(m.parentId)) {
+          parentName = allMembers[j].nama;
+          break;
+        }
+      }
+      var badge = m.gender === 'Laki-laki' ? 'bg-blue-100 text-blue-700' : 'bg-pink-100 text-pink-700';
+      html += '<div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">' +
+        '<div class="flex justify-between items-start mb-2">' +
+          '<h3 class="font-bold text-lg text-slate-800">' + escapeHtml(m.nama) + '</h3>' +
+          '<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ' + badge + '">' + escapeHtml(m.gender) + '</span>' +
+        '</div>' +
+        '<div class="text-xs text-slate-600 space-y-1">' +
+          '<p><span class="font-semibold">Tgl Lahir:</span> ' + escapeHtml(m.tanggalLahir || '-') + '</p>' +
+          '<p><span class="font-semibold">Pasangan:</span> ' + escapeHtml(m.pasangan || '-') + '</p>' +
+          '<p><span class="font-semibold">Anak dari:</span> ' + escapeHtml(parentName) + '</p>' +
+        '</div>' +
+      '</div>';
+    }
+    list.innerHTML = html;
+  }
+
+  function renderTreeDiagram() {
+    var wrapper = document.getElementById('tree-wrapper');
+    var note = document.getElementById('orphan-note');
+    if (!wrapper) return;
+    if (note) note.classList.add('hidden');
+    if (!allMembers.length) {
+      wrapper.innerHTML = '<p class="text-center text-slate-400 py-12 text-sm">Belum ada data untuk membentuk diagram pohon.</p>';
+      return;
+    }
+    var h = buildHierarchy();
+    if (h.fallbackCount > 0 && note) {
+      note.classList.remove('hidden');
+      note.innerText = 'Catatan: ' + h.fallbackCount + ' anggota memiliki ParentID yang tidak ditemukan.';
+    }
+    var visited = {};
+    function buildNode(node) {
+      var nid = String(node.id);
+      if (visited[nid]) return '';
+      visited[nid] = true;
+      var kids = h.childrenMap[nid] || [];
+      var kidsHtml = '';
+      for (var i = 0; i < kids.length; i++) {
+        if (!visited[String(kids[i].id)]) kidsHtml += buildNode(kids[i]);
+      }
+      var tone = node.gender === 'Laki-laki' ? 'border-blue-300 bg-blue-50/40' : 'border-pink-300 bg-pink-50/40';
+      var spouse = (node.pasangan && node.pasangan !== '-')
+        ? '<div class="text-[11px] text-slate-600 mt-1">Pasangan: ' + escapeHtml(node.pasangan) + '</div>' : '';
+      return '<li><div class="w-48 rounded-xl border-2 ' + tone + ' px-3 py-2.5 shadow-sm bg-white">' +
+        '<div class="font-bold text-sm text-slate-800 truncate">' + escapeHtml(node.nama) + '</div>' +
+        '<div class="text-[10px] text-slate-500">' + escapeHtml(node.tanggalLahir || '-') + '</div>' +
+        spouse + '</div>' + (kidsHtml ? '<ul>' + kidsHtml + '</ul>' : '') + '</li>';
+    }
+    var rootsHtml = '';
+    for (var r = 0; r < h.rootNodes.length; r++) rootsHtml += buildNode(h.rootNodes[r]);
+    wrapper.innerHTML = '<ul>' + rootsHtml + '</ul>';
+  }
+
+  function renderSummary() {
+    var h = buildHierarchy();
+    var male = 0, female = 0, married = 0, i;
+    for (i = 0; i < allMembers.length; i++) {
+      if (allMembers[i].gender === 'Laki-laki') male++;
+      else if (allMembers[i].gender === 'Perempuan') female++;
+      if (allMembers[i].pasangan && String(allMembers[i].pasangan).trim() !== '' && allMembers[i].pasangan !== '-') married++;
+    }
+    var maxGen = 0, seen = {};
+    function walk(node, level) {
+      var id = String(node.id);
+      if (seen[id]) return;
+      seen[id] = true;
+      if (level > maxGen) maxGen = level;
+      var kids = h.childrenMap[id] || [];
+      for (var k = 0; k < kids.length; k++) walk(kids[k], level + 1);
+    }
+    for (i = 0; i < h.rootNodes.length; i++) walk(h.rootNodes[i], 1);
+
+    var elTotal = document.getElementById('stat-total');
+    var elGen = document.getElementById('stat-generasi');
+    var elGender = document.getElementById('stat-gender');
+    var elMarried = document.getElementById('stat-menikah');
+    if (elTotal) elTotal.innerText = String(allMembers.length);
+    if (elGen) elGen.innerText = String(maxGen);
+    if (elGender) elGender.innerText = male + ' / ' + female;
+    if (elMarried) elMarried.innerText = String(married);
+
+    var list = document.getElementById('summary-list');
+    if (!list) return;
+    if (!allMembers.length) {
+      list.innerHTML = '<p class="text-center py-6 text-slate-400 text-sm">Belum ada data keturunan.</p>';
+      return;
+    }
+    function countDesc(id, localSeen) {
+      var sid = String(id);
+      if (localSeen[sid]) return 0;
+      localSeen[sid] = true;
+      var kids = h.childrenMap[sid] || [];
+      var total = kids.length;
+      for (var c = 0; c < kids.length; c++) total += countDesc(kids[c].id, localSeen);
+      return total;
+    }
+    var rows = [];
+    for (i = 0; i < allMembers.length; i++) {
+      var m = allMembers[i];
+      rows.push({ m: m, direct: (h.childrenMap[String(m.id)] || []).length, total: countDesc(m.id, {}) });
+    }
+    rows.sort(function (a, b) { return (b.total - a.total) || (b.direct - a.direct); });
+    var html = '';
+    for (i = 0; i < rows.length; i++) {
+      html += '<div class="flex flex-wrap items-center justify-between gap-2 px-6 py-4">' +
+        '<div><p class="font-semibold text-slate-800">' + escapeHtml(rows[i].m.nama) + '</p>' +
+        '<p class="text-xs text-slate-500">' + escapeHtml(rows[i].m.gender || '-') + ' · Pasangan: ' + escapeHtml(rows[i].m.pasangan || '-') + '</p></div>' +
+        '<div class="flex items-center gap-2 text-xs font-bold">' +
+          '<span class="bg-slate-100 text-slate-700 px-3 py-1 rounded-full">' + rows[i].direct + ' Anak</span>' +
+          '<span class="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full">' + rows[i].total + ' Total Keturunan</span>' +
+        '</div></div>';
+    }
+    list.innerHTML = html;
+  }
+
+  function populateParentSelect() {
+    var select = document.getElementById('parentId');
+    if (!select) return;
+    var html = '<option value="">-- Generasi Pertama / Tidak Diketahui --</option>';
+    for (var i = 0; i < allMembers.length; i++) {
+      html += '<option value="' + escapeHtml(allMembers[i].id) + '">' + escapeHtml(allMembers[i].nama) + '</option>';
+    }
+    select.innerHTML = html;
+  }
+
+  function fetchMembers() {
+    var loader = document.getElementById('loading');
+    var banner = document.getElementById('api-banner');
+    if (!isValidApiUrl(API_URL)) {
+      if (banner) {
+        banner.classList.remove('hidden');
+        banner.innerText = 'API_URL belum diisi URL /exec Google Apps Script.';
+      }
+      renderMembers(); populateParentSelect(); renderTreeDiagram(); renderSummary();
+      return;
+    }
+    if (banner) banner.classList.add('hidden');
+    if (loader) loader.classList.remove('hidden');
+
+    fetch(API_URL + '?t=' + Date.now())
+      .then(function (r) { return r.text(); })
+      .then(function (txt) {
+        var json = JSON.parse(txt);
+        if (!json || json.status !== 'success') throw new Error((json && json.message) || 'Respon tidak valid');
+        allMembers = json.data || [];
+      })
+      .catch(function (err) {
+        if (banner) {
+          banner.classList.remove('hidden');
+          banner.innerText = 'Gagal memuat data: ' + err.message;
+        }
+      })
+      .then(function () {
+        if (loader) loader.classList.add('hidden');
+        renderMembers(); populateParentSelect(); renderTreeDiagram(); renderSummary();
+      });
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var nav = document.getElementById('nav-tabs');
+    if (nav) {
+      nav.addEventListener('click', function (e) {
+        var el = e.target;
+        while (el && el !== nav && !el.getAttribute('data-tab')) el = el.parentNode;
+        if (el && el.getAttribute('data-tab')) switchTab(el.getAttribute('data-tab'));
+      });
+    }
+    function applyZoom() {
+      var w = document.getElementById('tree-wrapper');
+      var l = document.getElementById('zoom-label');
+      if (w) w.style.transform = 'scale(' + currentZoom + ')';
+      if (l) l.innerText = Math.round(currentZoom * 100) + '%';
+    }
+    var zOut = document.getElementById('zoom-out');
+    var zIn = document.getElementById('zoom-in');
+    var zReset = document.getElementById('zoom-reset');
+    if (zOut) zOut.addEventListener('click', function () { currentZoom = Math.max(0.5, Number((currentZoom - 0.1).toFixed(1))); applyZoom(); });
+    if (zIn) zIn.addEventListener('click', function () { currentZoom = Math.min(1.5, Number((currentZoom + 0.1).toFixed(1))); applyZoom(); });
+    if (zReset) zReset.addEventListener('click', function () { currentZoom = 1; applyZoom(); });
+
+    var form = document.getElementById('family-form');
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var btn = document.getElementById('btn-submit');
+        var msg = document.getElementById('status-msg');
+        if (!isValidApiUrl(API_URL)) {
+          if (msg) msg.innerText = 'Isi API_URL terlebih dahulu.';
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.innerText = 'Menyimpan...'; }
+        var payload = {
+          nama: document.getElementById('nama').value.trim(),
+          gender: document.getElementById('gender').value,
+          tanggalLahir: document.getElementById('tanggalLahir').value,
+          parentId: document.getElementById('parentId').value,
+          pasangan: document.getElementById('pasangan').value.trim(),
+          diinputOleh: document.getElementById('diinputOleh').value.trim()
+        };
+        fetch(API_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        }).then(function () {
+          form.reset();
+          if (msg) msg.innerText = 'Data terkirim. Memperbarui...';
+          setTimeout(function () {
+            fetchMembers();
+            switchTab('diagram');
+            if (msg) msg.innerText = '';
+          }, 2200);
+        }).catch(function (err) {
+          if (msg) msg.innerText = 'Gagal mengirim: ' + err.message;
+        }).then(function () {
+          if (btn) { btn.disabled = false; btn.innerText = 'Simpan ke SilsilahKu'; }
+        });
+      });
+    }
+    fetchMembers();
+  });
+})();
+</script>
 </body>
 </html>
