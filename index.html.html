@@ -159,7 +159,7 @@
     var currentZoom = 1;
     var compressedFotoBase64 = '';
 
-    function esc(s) {
+   function esc(s) {
       return String(s || '').replace(/[&<>"']/g, function (c) {
         return { '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c];
       });
