@@ -72,16 +72,30 @@ function render(rows) {
 }
 async function request(options) {
   const response = await fetch('/api/anggota',{cache:'no-store',...options});
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Gagal menghubungi server.');
+  const raw = await response.text();
+  let result;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    if (response.status === 404) throw new Error('Rute /api/anggota tidak ditemukan (HTTP 404). Periksa Root Directory Vercel dan pastikan folder api ikut diunggah.');
+    throw new Error('Rute /api/anggota mengembalikan teks atau halaman web (HTTP '+response.status+'). Periksa deployment dan log fungsi Vercel.');
+  }
+  if (!response.ok) throw new Error(result?.error || 'Server mengembalikan HTTP '+response.status+'.');
+  if (options?.method === 'POST' ? result?.ok !== true : !Array.isArray(result?.members)) {
+    throw new Error('Isi respons /api/anggota tidak sesuai dengan format aplikasi.');
+  }
   return result;
 }
 async function load() {
-  $('fields').disabled = true; $('retry').hidden = true; $('notice').textContent = 'Memuat data…';
+  $('parents').disabled = true; $('save').disabled = true;
+  $('retry').hidden = true; $('notice').textContent = 'Memuat daftar anggota… Formulir sudah bisa diisi.';
   try {
     render((await request()).members);
-    $('notice').textContent = ''; $('fields').disabled = false;
-  } catch (err) { $('notice').textContent = err.message; $('retry').hidden = false; }
+    $('notice').textContent = ''; $('parents').disabled = false; $('save').disabled = false;
+  } catch (err) {
+    $('notice').textContent = err.message+' Isian tetap tersedia. Klik Muat ulang data sebelum menyimpan.';
+    $('retry').hidden = false;
+  }
 }
 $('retry').onclick = load;
 async function photoData(file) {
@@ -106,7 +120,7 @@ $('photo').onchange = () => {
 };
 $('form').onsubmit = async event => {
   event.preventDefault();
-  if ($('fields').disabled) return;
+  if ($('fields').disabled || $('save').disabled) return;
   const data = Object.fromEntries(new FormData($('form')));
   for (const key of Object.keys(data)) data[key] = data[key].trim();
   if (!data.nama || !data.diinputOleh) { $('message').textContent = 'Isi nama anggota dan penginput.'; return; }
@@ -119,7 +133,7 @@ $('form').onsubmit = async event => {
     $('message').textContent = 'Belum terkonfirmasi. '+err.message+' Periksa Sheet sebelum mengirim ulang.'; return;
   }
   $('form').reset(); photo = Promise.resolve(''); $('preview').hidden = true;
-  $('message').textContent = 'Anggota berhasil disimpan.'; await load();
+  $('fields').disabled = false; $('message').textContent = 'Anggota berhasil disimpan.'; await load();
 };
 $('pdf').onclick = async () => {
   const btn = $('pdf'); btn.disabled = true;
