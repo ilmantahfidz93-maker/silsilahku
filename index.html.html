@@ -275,7 +275,8 @@
         var r = Math.min((pw - 32) / canvas.width, (ph - 32) / canvas.height);
        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pw - canvas.width * r) / 2, (ph - canvas.height * r) / 2, canvas.width * r, canvas.height * r);
        pdf.save('SilsilahKu.pdf');
-     }).catch(function () {
+     })
+     .catch(function () {
        window.print();
      });
   });
