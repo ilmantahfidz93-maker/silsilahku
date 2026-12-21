@@ -273,13 +273,15 @@
         var pdf = new window.jspdf.jsPDF({ orientation: canvas.width >= canvas.height ? 'l' : 'p', unit: 'pt', format: 'a4' });
         var pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
         var r = Math.min((pw - 32) / canvas.width, (ph - 32) / canvas.height);
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pw - canvas.width * r) / 2, (ph - canvas.height * r) / 2, canvas.width * r, canvas.height * r);
-        pdf.save('SilsilahKu.pdf');
-      .catch(function () { window.print(); });
-    });
-
-    loadData();
-  ();
+       pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pw - canvas.width * r) / 2, (ph - canvas.height * r) / 2, canvas.width * r, canvas.height * r);
+       pdf.save('SilsilahKu.pdf');
+     }).catch(function () {
+       window.print();
+     });
+  });
+ 
+  loadData();
+();
   </script>
 </body>
 </html>
