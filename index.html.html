@@ -219,8 +219,7 @@
 
   <script>
     // Ganti dengan URL Web App Google Apps Script Anda (berakhiran /exec)
-    const API_URL = 'https://script.google.com/macros/s/AKfycbzjQ-vEilwwjzNPacJcd7Nu4i6Jyvt5egWyljWM0ygyphReXAqNFLJn7347slh9omEd/exec
-';
+    const API_URL = 'GANTI_DENGAN_WEB_APP_URL_APPS_SCRIPT_ANDA';
 
     let allMembers = [];
     let currentZoom = 1;
@@ -322,4 +321,243 @@
 
       allMembers.forEach((m) => {
         const parent = allMembers.find((p) => String(p.id) === String(m.parentId));
-        const badgeColor = m.gender
+        const badgeColor = m.gender === 'Laki-laki' ? 'bg-blue-100 text-blue-700' : 'bg-pink-100 text-pink-700';
+
+        list.innerHTML += `
+          <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 hover:border-emerald-300 transition">
+            <div class="flex justify-between items-start mb-2">
+              <h3 class="font-bold text-lg text-slate-800">${escapeHtml(m.nama)}</h3>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${badgeColor}">${escapeHtml(m.gender)}</span>
+            </div>
+            <div class="text-xs text-slate-600 space-y-1">
+              <p><span class="font-semibold">Tgl Lahir:</span> ${escapeHtml(m.tanggalLahir || '-')}</p>
+              <p><span class="font-semibold">Pasangan:</span> ${escapeHtml(m.pasangan || '-')}</p>
+              <p><span class="font-semibold">Anak dari:</span> ${parent ? escapeHtml(parent.nama) : 'Generasi Awal'}</p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-slate-100 text-[10px] text-slate-400">
+              Diinput oleh: <strong class="text-emerald-700">${escapeHtml(m.diinputOleh || '-')}</strong>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    function buildHierarchy() {
+      const idSet = new Set(allMembers.map((m) => String(m.id)));
+      const childrenMap = new Map();
+      const roots = [];
+      const fallbackRoots = [];
+
+      allMembers.forEach((m) => childrenMap.set(String(m.id), []));
+      allMembers.forEach((m) => {
+        const pid = String(m.parentId || '').trim();
+        if (!pid) roots.push(m);
+        else if (idSet.has(pid)) childrenMap.get(pid).push(m);
+        else fallbackRoots.push(m);
+      });
+
+      return { childrenMap, roots, fallbackRoots, rootNodes: [...roots, ...fallbackRoots] };
+    }
+
+    function renderTreeDiagram() {
+      const wrapper = document.getElementById('tree-wrapper');
+      const note = document.getElementById('orphan-note');
+      if (!wrapper) return;
+      if (note) note.classList.add('hidden');
+
+      if (!allMembers.length) {
+        wrapper.innerHTML = '<p class="text-center text-slate-400 py-12 text-sm">Belum ada data untuk membentuk diagram pohon.</p>';
+        return;
+      }
+
+      const { childrenMap, fallbackRoots, rootNodes } = buildHierarchy();
+      if (fallbackRoots.length > 0 && note) {
+        note.classList.remove('hidden');
+        note.innerText = `Catatan: ${fallbackRoots.length} anggota memiliki ParentID yang tidak ditemukan, sehingga tampil sebagai cabang terpisah.`;
+      }
+
+      const visited = new Set();
+      function buildNodeHtml(node) {
+        const nid = String(node.id);
+        if (visited.has(nid)) return '';
+        visited.add(nid);
+
+        const kids = (childrenMap.get(nid) || []).filter((k) => !visited.has(String(k.id)));
+        const borderTone = node.gender === 'Laki-laki' ? 'border-blue-300 bg-blue-50/40' : 'border-pink-300 bg-pink-50/40';
+        const spouseHtml = node.pasangan && node.pasangan !== '-'
+          ? `<div class="text-[11px] text-slate-600 mt-1">Pasangan: ${escapeHtml(node.pasangan)}</div>`
+          : '';
+        const childrenHtml = kids.length ? `<ul>${kids.map(buildNodeHtml).join('')}</ul>` : '';
+
+        return `
+          <li>
+            <div class="w-48 rounded-xl border-2 ${borderTone} px-3 py-2.5 shadow-sm bg-white">
+              <div class="font-bold text-sm text-slate-800 truncate">${escapeHtml(node.nama)}</div>
+              <div class="text-[10px] text-slate-500">${escapeHtml(node.tanggalLahir || '-')}</div>
+              ${spouseHtml}
+            </div>
+            ${childrenHtml}
+          </li>
+        `;
+      }
+
+      wrapper.innerHTML = `<ul>${rootNodes.map(buildNodeHtml).join('')}</ul>`;
+    }
+
+    function renderSummary() {
+      const list = document.getElementById('summary-list');
+      const statTotal = document.getElementById('stat-total');
+      const statGen = document.getElementById('stat-generasi');
+      const statGender = document.getElementById('stat-gender');
+      const statMenikah = document.getElementById('stat-menikah');
+
+      const male = allMembers.filter((m) => m.gender === 'Laki-laki').length;
+      const female = allMembers.filter((m) => m.gender === 'Perempuan').length;
+      const married = allMembers.filter((m) => m.pasangan && String(m.pasangan).trim() !== '' && m.pasangan !== '-').length;
+
+      const { childrenMap, rootNodes } = buildHierarchy();
+      let maxGen = 0;
+      const depthVisited = new Set();
+      function walkDepth(node, level) {
+        const nid = String(node.id);
+        if (depthVisited.has(nid)) return;
+        depthVisited.add(nid);
+        if (level > maxGen) maxGen = level;
+        (childrenMap.get(nid) || []).forEach((k) => walkDepth(k, level + 1));
+      }
+      rootNodes.forEach((r) => walkDepth(r, 1));
+
+      if (statTotal) statTotal.innerText = String(allMembers.length);
+      if (statGen) statGen.innerText = String(maxGen);
+      if (statGender) statGender.innerText = `${male} / ${female}`;
+      if (statMenikah) statMenikah.innerText = String(married);
+
+      if (!list) return;
+      list.innerHTML = '';
+
+      if (!allMembers.length) {
+        list.innerHTML = '<p class="text-center py-6 text-slate-400 text-sm">Belum ada data keturunan untuk diringkas.</p>';
+        return;
+      }
+
+      function countDescendants(id, seen = new Set()) {
+        const sid = String(id);
+        if (seen.has(sid)) return 0;
+        seen.add(sid);
+        const kids = childrenMap.get(sid) || [];
+        let total = kids.length;
+        kids.forEach((k) => {
+          total += countDescendants(k.id, seen);
+        });
+        return total;
+      }
+
+      const rows = allMembers
+        .map((m) => {
+          const directKids = (childrenMap.get(String(m.id)) || []).length;
+          const totalDesc = countDescendants(m.id);
+          return { member: m, directKids, totalDesc };
+        })
+        .sort((a, b) => b.totalDesc - a.totalDesc || b.directKids - a.directKids);
+
+      rows.forEach(({ member, directKids, totalDesc }) => {
+        list.innerHTML += `
+          <div class="flex flex-wrap items-center justify-between gap-2 px-6 py-4 hover:bg-slate-50">
+            <div>
+              <p class="font-semibold text-slate-800">${escapeHtml(member.nama)}</p>
+              <p class="text-xs text-slate-500">${escapeHtml(member.gender || '-')} · Pasangan: ${escapeHtml(member.pasangan || '-')}</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-bold">
+              <span class="bg-slate-100 text-slate-700 px-3 py-1 rounded-full">${directKids} Anak</span>
+              <span class="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full">${totalDesc} Total Keturunan</span>
+            </div>
+          </div>
+        `;
+      });
+    }
+
+    function populateParentSelect() {
+      const select = document.getElementById('parentId');
+      if (!select) return;
+      select.innerHTML = '<option value="">-- Generasi Pertama / Tidak Diketahui --</option>';
+      allMembers.forEach((m) => {
+        select.innerHTML += `<option value="${escapeHtml(m.id)}">${escapeHtml(m.nama)}</option>`;
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const nav = document.getElementById('nav-tabs');
+      if (nav) {
+        nav.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-tab]');
+          if (btn) switchTab(btn.dataset.tab);
+        });
+      }
+
+      const zoomOut = document.getElementById('zoom-out');
+      const zoomIn = document.getElementById('zoom-in');
+      const zoomReset = document.getElementById('zoom-reset');
+      if (zoomOut) zoomOut.addEventListener('click', () => changeZoom(-0.1));
+      if (zoomIn) zoomIn.addEventListener('click', () => changeZoom(0.1));
+      if (zoomReset) zoomReset.addEventListener('click', () => { currentZoom = 1; applyZoom(); });
+
+      const form = document.getElementById('family-form');
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const btn = document.getElementById('btn-submit');
+          const msg = document.getElementById('status-msg');
+          if (!isValidApiUrl(API_URL)) {
+            if (msg) {
+              msg.className = 'mt-4 text-center text-sm font-semibold text-amber-700';
+              msg.innerText = 'Isi API_URL terlebih dahulu dengan URL Web App Google Apps Script Anda.';
+            }
+            return;
+          }
+
+          if (btn) { btn.disabled = true; btn.innerText = 'Menyimpan...'; }
+          if (msg) { msg.className = 'mt-4 text-center text-sm font-semibold text-slate-600'; msg.innerText = 'Mengirim data...'; }
+
+          const payload = {
+            nama: document.getElementById('nama').value.trim(),
+            gender: document.getElementById('gender').value,
+            tanggalLahir: document.getElementById('tanggalLahir').value,
+            parentId: document.getElementById('parentId').value,
+            pasangan: document.getElementById('pasangan').value.trim(),
+            diinputOleh: document.getElementById('diinputOleh').value.trim()
+          };
+
+          try {
+            await fetch(API_URL, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify(payload)
+            });
+
+            if (msg) {
+              msg.className = 'mt-4 text-center text-sm font-semibold text-emerald-700';
+              msg.innerText = 'Data terkirim. Memperbarui silsilah...';
+            }
+            form.reset();
+
+            await new Promise((r) => setTimeout(r, 2200));
+            await fetchMembers();
+            switchTab('diagram');
+            if (msg) msg.innerText = '';
+          } catch (err) {
+            if (msg) {
+              msg.className = 'mt-4 text-center text-sm font-semibold text-red-600';
+              msg.innerText = 'Gagal mengirim data: ' + err.message;
+            }
+          } finally {
+            if (btn) { btn.disabled = false; btn.innerText = 'Simpan ke SilsilahKu'; }
+          }
+        });
+      }
+
+      fetchMembers();
+    });
+<script src="/app.js"></script>
+</body>
+</html>
