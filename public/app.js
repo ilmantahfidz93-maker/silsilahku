@@ -31,7 +31,47 @@ function card(member, compact) {
   heading.append(info); box.append(heading);
   if (!compact) box.append(element('p','Pasangan: '+(member.pasangan || '–')));
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
+  if (!compact) {
+    const remove = element('button','Hapus anggota');
+    remove.type = 'button';
+    remove.onclick = () => openRemoval(member);
+    box.append(remove);
+  }
   return box;
+}
+function openRemoval(member) {
+  const dialog = element('dialog');
+  const form = element('form');
+  const title = element('h2','Hapus permanen '+member.nama+'?');
+  const label = element('label','PIN admin');
+  const pin = element('input');
+  pin.type = 'password'; pin.required = true; pin.maxLength = 128;
+  const cancel = element('button','Batal'); cancel.type = 'button';
+  const submit = element('button','Hapus permanen');
+  const status = element('p'); status.setAttribute('role','status');
+  label.append(pin);
+  form.append(title,element('p','Baris anggota ini akan dihapus dari Google Sheet.'),label,cancel,submit,status);
+  dialog.append(form); document.body.append(dialog);
+  dialog.setAttribute('aria-label',title.textContent);
+  dialog.onclose = () => dialog.remove();
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = cancel.disabled = true;
+    const body = JSON.stringify({action:'deleteMember',id:String(member.id),nama:member.nama,pin:pin.value});
+    pin.value = ''; status.textContent = 'Menghapus…';
+    try {
+      await request({method:'POST',headers:{'Content-Type':'application/json'},body});
+      dialog.close(); await load();
+      if ($('retry').hidden) $('notice').textContent = 'Anggota telah dihapus.';
+    } catch (err) {
+      status.textContent = err.message;
+      submit.disabled = cancel.disabled = false;
+    }
+  };
+  dialog.showModal(); cancel.focus();
 }
 function render(rows) {
   const children = new Map(rows.map(m=>[String(m.id),[]]));
