@@ -106,12 +106,22 @@ function openEdit(member) {
   }
   const fileLabel = element('label','Ganti foto (opsional)');
   const file = element('input'); file.type = 'file'; file.accept = 'image/*'; fileLabel.append(file);
+  const preview = element('img',null,'avatar'); preview.alt = 'Pratinjau foto anggota'; preview.hidden = true;
+  let selectedPhoto = Promise.resolve('');
+  file.onchange = () => {
+    preview.hidden = true; status.textContent = '';
+    const selected = file.files[0];
+    const pending = selected ? photoData(selected) : Promise.resolve('');
+    selectedPhoto = pending;
+    pending.then(src => { if (pending === selectedPhoto && src) { preview.src = src; preview.hidden = false; } })
+      .catch(err => { if (pending === selectedPhoto) status.textContent = err.message; });
+  };
   const pinLabel = element('label','PIN admin');
   const pin = element('input'); pin.type = 'password'; pin.required = true; pinLabel.append(pin);
   const submit = element('button','Simpan perubahan');
   const cancel = element('button','Batal'); cancel.type = 'button';
   const status = element('p'); status.setAttribute('role','status');
-  fields.append(fileLabel,pinLabel,submit,cancel); form.append(title,fields,status);
+  fields.append(fileLabel,preview,pinLabel,submit,cancel); form.append(title,fields,status);
   dialog.append(form); document.body.append(dialog);
   dialog.onclose = () => dialog.remove();
   cancel.onclick = () => dialog.close();
@@ -128,7 +138,7 @@ function openEdit(member) {
     fields.disabled = true; status.textContent = 'Menyimpan perubahan…';
     try {
       const data = {action:'editMember',id:String(member.id),editVersion:member.editVersion,changes,pin:pin.value};
-      if (file.files.length) data.fotoBase64 = await photoData(file.files[0]);
+      if (file.files.length) data.fotoBase64 = await selectedPhoto;
       await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
       dialog.close(); await load();
       if ($('retry').hidden) $('notice').textContent = 'Informasi anggota berhasil diperbarui.';
@@ -206,12 +216,18 @@ $('retry').onclick = load;
 async function photoData(file) {
   const url = URL.createObjectURL(file);
   try {
-    const img = new Image(); img.src = url; await img.decode();
+    const img = new Image(); img.src = url;
+    try { await img.decode(); } catch { throw new Error('Foto tidak dapat dibaca. Pilih foto JPG atau PNG dari galeri.'); }
     const scale = Math.min(1,320/Math.max(img.width,img.height));
     const canvas = element('canvas'); canvas.width = Math.max(1,Math.round(img.width*scale));
     canvas.height = Math.max(1,Math.round(img.height*scale));
     const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(img,0,0,canvas.width,canvas.height); return canvas.toDataURL('image/jpeg',0.75);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    for (const quality of [0.75,0.55,0.35,0.18]) {
+      const jpeg = canvas.toDataURL('image/jpeg',quality);
+      if (jpeg.startsWith('data:image/jpeg;base64,') && jpeg.length <= 47000) return jpeg;
+    }
+    throw new Error('Foto masih terlalu besar. Pilih gambar yang lebih kecil.');
   } finally { URL.revokeObjectURL(url); }
 }
 let photo = Promise.resolve('');
