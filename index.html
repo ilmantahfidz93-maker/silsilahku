@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SilsilahKu</title>
+<meta name="description" content="Catatan anggota dan pohon silsilah keluarga besar."><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script><script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script></head>
+<body><header><div class="bar"><div><h1>SilsilahKu</h1><small>Jejak &amp; Data Keluarga Besar</small></div><nav aria-label="Menu keluarga"><button data-tab="pohon" aria-pressed="true">Silsilah</button><button data-tab="diagram">Diagram Pohon</button><button data-tab="input">Tambah Data</button><button data-tab="ringkasan">Ringkasan Keturunan</button></nav></div></header>
+<main><div id="notice" role="status"></div><button id="retry" hidden>Muat ulang data</button>
+<section id="pohon"><div class="heading"><h2>Daftar Anggota Keluarga</h2><b id="count"></b></div><div id="list" class="cards"></div></section>
+<section id="diagram" hidden><div class="heading"><h2>Diagram Pohon Keluarga</h2><button id="pdf" disabled>Unduh PDF</button></div><div class="scroll"><div id="tree"></div></div></section>
+<section id="input" hidden><h2>Tambah Anggota Keluarga</h2><form id="form"><fieldset id="fields" disabled>
+<label>Nama lengkap *<input name="nama" required></label><label>Jenis kelamin<select name="gender"><option>Laki-laki</option><option>Perempuan</option></select></label>
+<label>Tempat lahir<input name="tempatLahir"></label><label>Tanggal lahir<input type="date" name="tanggalLahir"></label>
+<label>Orang tua<select name="parentId" id="parents"></select></label><label>Nama pasangan<input name="pasangan"></label>
+<label>Alamat domisili<textarea name="alamatDomisili" rows="2"></textarea></label><label>Foto anggota<input type="file" id="photo" accept="image/*"></label>
+<img id="preview" hidden alt="Pratinjau foto"><label>Nama Anda (penginput) *<input name="diinputOleh" required></label><button>Simpan</button></fieldset></form><p id="message" role="status"></p></section>
+<section id="ringkasan" hidden><h2>Ringkasan Keturunan</h2><div class="stats"><div>Total<strong id="total"></strong></div><div>Generasi<strong id="depth"></strong></div><div>Laki-laki / Perempuan<strong id="gender"></strong></div></div><div id="summary"></div></section></main></body></html>
