@@ -15,6 +15,60 @@ document.querySelector('nav').onclick = event => {
     tab.setAttribute('aria-pressed',String(active));
   }
 };
+let people, links, addGroup;
+function familyRefs_(raw) {
+  if (!raw || !raw.startsWith('rel:')) return [raw || '', '', '', ''];
+  const r = JSON.parse(raw.slice(4));
+  if (!Array.isArray(r) || r.length !== 4 || !r.every(v=>typeof v === 'string')) throw Error('Hubungan tidak valid.');
+  return r;
+}
+
+
+function relationForm(raw, self) {
+  const refs = familyRefs_(raw);
+  const group = element('fieldset');
+  group.append(element('legend','Hubungan keluarga'),element('p','Untuk menantu, pilih anak keluarga utama pada kolom Pasangan dari. Isi hubungan lain yang juga berlaku.'));
+  const selects = ['Anak dari (orang tua pertama)','Orang tua kedua','Pasangan dari','Ayah/Ibu dari anak yang sudah terdaftar'].map((title,i)=>{
+    const label = element('label',title), select = element('select');
+    select.add(new Option('— Pilih jika ada —',''));
+    for (const [id, m] of people) if (id !== self) select.add(new Option(m.nama,id));
+    if (refs[i] && !people.has(refs[i])) select.add(new Option('Referensi lama: '+refs[i],refs[i]));
+    select.value = refs[i]; label.append(select); group.append(label); return select;
+  });
+  return {group, value() {
+    const values = selects.map(s=>s.value);
+    return values.slice(1).some(Boolean) ? 'rel:'+JSON.stringify(values) : values[0];
+  }};
+}
+function indexFamily(rows) {
+  people = new Map(rows.map(m=>[String(m.id),m]));
+  links = new Map([...people.keys()].map(id=>[id,{parents:new Set(),partners:new Set(),kids:new Set()}]));
+  function connect(parent,child) {
+    if (links.has(parent) && links.has(child)) {
+      links.get(child).parents.add(parent); links.get(parent).kids.add(child);
+    }
+  }
+  for (const [id,m] of people) {
+    const [first,second,spouse] = familyRefs_(String(m.parentId || ''));
+    connect(first,id); connect(second,id);
+    if (links.has(spouse)) { links.get(id).partners.add(spouse); links.get(spouse).partners.add(id); }
+  }
+  for (const [id,m] of people) connect(id,familyRefs_(String(m.parentId || ''))[3]);
+}
+function appendFamily(box,member,compact) {
+  const rel = links.get(String(member.id));
+  const names = ids=>Array.from(ids,id=>people.get(id).nama).join(', ');
+  const spouse = names(rel.partners) || member.pasangan;
+  if (spouse && spouse !== '-') box.append(element('p','Pasangan: '+spouse));
+  for (const id of rel.parents) {
+    const p = people.get(id);
+    box.append(element('p',({Perempuan:'Ibu','Laki-laki':'Ayah'}[p.gender] || 'Orang tua')+': '+p.nama));
+  }
+  if (!compact && rel.kids.size) box.append(element('p','Anak: '+names(rel.kids)));
+  const inLaws = new Set();
+  for (const spouseId of rel.partners) for (const id of links.get(spouseId).parents) inLaws.add(id);
+  if (inLaws.size) box.append(element('p','Menantu dari: '+names(inLaws)));
+}
 function card(member, compact) {
   const box = element('article',null,'card');
   const heading = element('div',null,'person');
@@ -29,7 +83,7 @@ function card(member, compact) {
   const birth = [member.tempatLahir,String(member.tanggalLahir || '').split(/[T ]/)[0]].filter(x=>x && x !== '-').join(', ');
   info.append(element('b',member.nama),element('p',birth || '–'));
   heading.append(info); box.append(heading);
-  if (!compact) box.append(element('p','Pasangan: '+(member.pasangan || '–')));
+  appendFamily(box,member,compact);
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
   if (!compact) {
     const edit = element('button','Edit informasi');
@@ -85,7 +139,7 @@ function openEdit(member) {
   const title = element('h2','Edit informasi anggota');
   dialog.setAttribute('aria-label',title.textContent);
   const initial = new Map();
-  for (const key of ['nama','gender','tempatLahir','tanggalLahir','parentId','pasangan','alamatDomisili']) {
+  for (const key of ['nama','gender','tempatLahir','tanggalLahir','pasangan','alamatDomisili']) {
     const label = $('form').elements[key].closest('label').cloneNode(true);
     const control = label.querySelector('input,select,textarea');
     control.removeAttribute('id');
@@ -99,11 +153,11 @@ function openEdit(member) {
     if (control.tagName === 'SELECT' && !Array.from(control.options).some(o=>o.value === value)) {
       control.add(new Option(value || 'Belum diisi',value));
     }
-    if (key === 'parentId') {
-      for (const opt of control.options) if (opt.value === String(member.id)) opt.disabled = true;
-    }
     control.value = value; initial.set(key,control.value); fields.append(label);
   }
+  const relation = relationForm(String(member.parentId || ''),String(member.id));
+  fields.append(relation.group);
+  const originalRelation = relation.value();
   const fileLabel = element('label','Ganti foto (opsional)');
   const file = element('input'); file.type = 'file'; file.accept = 'image/*'; fileLabel.append(file);
   const preview = element('img',null,'avatar'); preview.alt = 'Pratinjau foto anggota'; preview.hidden = true;
@@ -134,6 +188,7 @@ function openEdit(member) {
       const value = form.elements[key].value.trim();
       if (value !== old) changes[key] = value;
     }
+    if (relation.value() !== originalRelation) changes.parentId = relation.value();
     if (!Object.keys(changes).length && !file.files.length) { status.textContent = 'Belum ada perubahan.'; return; }
     fields.disabled = true; status.textContent = 'Menyimpan perubahan…';
     try {
@@ -149,15 +204,23 @@ function openEdit(member) {
   dialog.showModal();
 }
 function render(rows) {
+  indexFamily(rows);
   const children = new Map(rows.map(m=>[String(m.id),[]]));
   if (children.size !== rows.length) throw new Error('Ada ID anggota yang sama. Periksa Sheet Anggota.');
   const roots = [];
   for (const m of rows) {
-    const parent = String(m.parentId ?? '').trim();
+    const [parent] = links.get(String(m.id)).parents;
     (parent && children.has(parent) ? children.get(parent) : roots).push(m);
   }
   const tree = element('ul');
-  const queue = roots.map(m=>({m,level:1,list:tree}));
+  const branches = roots.filter(m=>{
+    const id = String(m.id), rel = links.get(id);
+    if (children.get(id).length) return true;
+    if (rel.kids.size) return false;
+    if (!rel.partners.size) return true;
+    return ![...rel.partners].some(p=>links.get(p).parents.size || children.get(p).length || p < id);
+  });
+  const queue = branches.map(m=>({m,level:1,list:tree}));
   let depth = 0;
   for (let i=0;i<queue.length;i++) {
     const {m,level,list} = queue[i];
@@ -171,11 +234,15 @@ function render(rows) {
     }
   }
   const empty = () => element('p','Belum ada data.');
-  const cycle = queue.length !== rows.length;
+  const cycle = queue.length + roots.length - branches.length !== rows.length;
   $('tree').replaceChildren(rows.length ? tree : empty());
   if (cycle) $('tree').append(element('p','Sebagian hubungan membentuk lingkaran. Periksa kolom parentId di Sheet.'));
   $('list').replaceChildren(...(rows.length ? rows.map(m=>card(m,false)) : [empty()]));
-  $('parents').replaceChildren(new Option('-- Generasi Pertama --',''),...rows.map(m=>new Option(m.nama,String(m.id))));
+  const oldLabel = $('parents').closest('label');
+  const nextGroup = relationForm(addGroup?.value() || '','');
+  oldLabel.style.display = 'none';
+  if (addGroup) addGroup.group.replaceWith(nextGroup.group); else oldLabel.after(nextGroup.group);
+  addGroup = nextGroup;
   $('summary').replaceChildren(...(rows.length ? rows.map(m=>{
     const row = element('div',null,'row');
     row.append(element('b',m.nama),element('small',m.alamatDomisili || '–')); return row;
@@ -243,6 +310,7 @@ $('form').onsubmit = async event => {
   event.preventDefault();
   if ($('fields').disabled || $('save').disabled) return;
   const data = Object.fromEntries(new FormData($('form')));
+  data.parentId = addGroup.value();
   for (const key of Object.keys(data)) data[key] = data[key].trim();
   if (!data.nama || !data.diinputOleh) { $('message').textContent = 'Isi nama anggota dan penginput.'; return; }
   $('fields').disabled = true; $('message').textContent = 'Menyimpan…';
