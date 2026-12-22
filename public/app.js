@@ -15,6 +15,13 @@ document.querySelector('nav').onclick = event => {
     tab.setAttribute('aria-pressed',String(active));
   }
 };
+const phoneLabel = element('label','No. telepon/WA (opsional)');
+const phoneInput = element('input');
+phoneInput.name = 'telepon'; phoneInput.type = 'tel'; phoneInput.maxLength = 40;
+phoneInput.pattern = String.raw`(?=.*[0-9])[+0-9 \(\)\-]+`;
+phoneInput.title = 'Gunakan angka, spasi, tanda tambah, tanda kurung, atau tanda hubung.';
+phoneLabel.append(phoneInput,element('small','Nomor yang diisi dapat dilihat semua pengunjung.'));
+$('form').elements.alamatDomisili.closest('label').after(phoneLabel);
 let people, links, addGroup;
 function familyRefs_(raw) {
   if (!raw || !raw.startsWith('rel:')) return [raw || '', '', '', ''];
@@ -86,6 +93,7 @@ function card(member, compact) {
   appendFamily(box,member,compact);
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
   if (!compact) {
+    if (member.telepon) box.append(element('p','No. telepon/WA: '+member.telepon));
     const edit = element('button','Edit informasi');
     edit.type = 'button';
     edit.onclick = () => openEdit(member);
@@ -139,7 +147,7 @@ function openEdit(member) {
   const title = element('h2','Edit informasi anggota');
   dialog.setAttribute('aria-label',title.textContent);
   const initial = new Map();
-  for (const key of ['nama','gender','tempatLahir','tanggalLahir','pasangan','alamatDomisili']) {
+  for (const key of ['nama','gender','tempatLahir','tanggalLahir','pasangan','alamatDomisili','telepon']) {
     const label = $('form').elements[key].closest('label').cloneNode(true);
     const control = label.querySelector('input,select,textarea');
     control.removeAttribute('id');
