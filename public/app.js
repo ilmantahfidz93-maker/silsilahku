@@ -362,10 +362,41 @@ $('form').onsubmit = async event => {
   $('form').reset(); photo = Promise.resolve(''); $('preview').hidden = true;
   $('fields').disabled = false; $('message').textContent = 'Anggota berhasil disimpan.'; await load();
 };
+function setupTreeZoom() {
+  const tree = $('tree');
+  const controls = element('div');
+  controls.setAttribute('role','group');
+  controls.setAttribute('aria-label','Ukuran diagram');
+  controls.style.cssText = 'display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.5rem 0';
+  const value = element('output','100%');
+  value.setAttribute('aria-label','Ukuran diagram saat ini');
+  value.style.cssText = 'min-width:4ch;text-align:center;font-variant-numeric:tabular-nums';
+  let percent = 100;
+  function button(text,label,action) {
+    const btn = element('button',text);
+    btn.type = 'button'; btn.title = label; btn.setAttribute('aria-label',label);
+    btn.style.cssText = 'min-width:44px;min-height:44px';
+    btn.onclick = action;
+    return btn;
+  }
+  function apply(next) {
+    percent = Math.max(25,Math.min(200,next));
+    tree.style.zoom = String(percent/100);
+    value.textContent = percent+'%';
+    smaller.disabled = percent === 25;
+    larger.disabled = percent === 200;
+  }
+  const smaller = button('−','Perkecil diagram',()=>apply(percent-25));
+  const larger = button('+','Perbesar diagram',()=>apply(percent+25));
+  const reset = button('Ukuran asli','Kembali ke ukuran asli',()=>apply(100));
+  controls.append(smaller,value,larger,reset);
+  tree.parentElement.before(controls);
+}
+setupTreeZoom();
 $('pdf').onclick = async () => {
   const btn = $('pdf'); btn.disabled = true;
   try {
-    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#ffffff'});
+    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#ffffff',onclone:doc=>{doc.getElementById('tree').style.zoom='1';}});
     const pdf = new window.jspdf.jsPDF({orientation:canvas.width>=canvas.height?'landscape':'portrait',unit:'pt',format:'a4'});
     const size = pdf.internal.pageSize;
     const scale = Math.min((size.getWidth()-32)/canvas.width,(size.getHeight()-32)/canvas.height);
