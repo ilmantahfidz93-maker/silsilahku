@@ -59,7 +59,7 @@ function appendFamily(box,member,compact) {
   const rel = links.get(String(member.id));
   const names = ids=>Array.from(ids,id=>people.get(id).nama).join(', ');
   const spouse = names(rel.partners) || member.pasangan;
-  if (spouse && spouse !== '-') box.append(element('p','Pasangan: '+spouse));
+  if (!compact && spouse && spouse !== '-') box.append(element('p','Pasangan: '+spouse));
   for (const id of rel.parents) {
     const p = people.get(id);
     box.append(element('p',({Perempuan:'Ibu','Laki-laki':'Ayah'}[p.gender] || 'Orang tua')+': '+p.nama));
@@ -203,6 +203,36 @@ function openEdit(member) {
   };
   dialog.showModal();
 }
+function coupleNode(member) {
+  const main = card(member,true);
+  const partners = Array.from(links.get(String(member.id)).partners,id=>card(people.get(id),true));
+  const name = String(member.pasangan || '').trim();
+  if (!partners.length && name && !['-','–','—'].includes(name)) {
+    const named = element('article',null,'card');
+    named.append(element('b',name)); partners.push(named);
+  }
+  if (!partners.length) return main;
+  const pair = element('div',null,'couple-node');
+  pair.style.cssText = 'display:inline-flex;align-items:center;width:max-content;vertical-align:middle';
+  const column = element('div');
+  column.style.cssText = 'display:grid;gap:.5rem;position:relative';
+  const bridge = element('span');
+  bridge.style.cssText = 'display:block;width:18px;border-top:2px solid #17745a';
+  pair.append(main,bridge,column);
+  partners.forEach((partner,i)=>{
+    const row = element('div');
+    row.style.cssText = 'position:relative;display:flex;align-items:center';
+    if (partners.length > 1) {
+      const spine = element('span');
+      spine.style.cssText = 'position:absolute;left:0;border-left:2px solid #17745a;top:'+(i===0?'50%':'-.5rem')+';bottom:'+(i===partners.length-1?'50%':'0');
+      row.append(spine);
+    }
+    const line = element('span','Pasangan');
+    line.style.cssText = 'position:relative;display:block;box-sizing:border-box;width:64px;height:0;border-top:2px solid #17745a;color:#175d49;font:11px/1.5 sans-serif;text-align:center';
+    row.append(line,partner); column.append(row);
+  });
+  return pair;
+}
 function render(rows) {
   indexFamily(rows);
   const children = new Map(rows.map(m=>[String(m.id),[]]));
@@ -226,7 +256,7 @@ function render(rows) {
     const {m,level,list} = queue[i];
     depth = Math.max(depth,level);
     const li = element('li');
-    li.append(card(m,true)); list.append(li);
+    li.append(coupleNode(m)); list.append(li);
     const kids = children.get(String(m.id));
     if (kids.length) {
       const sub = element('ul'); li.append(sub);
