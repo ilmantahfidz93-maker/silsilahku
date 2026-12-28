@@ -15,7 +15,7 @@ document.querySelector('nav').onclick = event => {
     tab.setAttribute('aria-pressed',String(active));
   }
 };
-const orderLabel = element('label','Anak ke- (opsional)');
+const orderLabel = element('label','Anak ke- dari pasangan ini (opsional)');
 const orderInput = element('input');
 orderInput.name = 'anakKe'; orderInput.type = 'text'; orderInput.inputMode = 'numeric';
 orderInput.pattern = '[1-9][0-9]*'; orderInput.maxLength = 15;
@@ -38,11 +38,47 @@ let people, links, addGroup;
 function familyRefs_(raw) {
   if (!raw || !raw.startsWith('rel:')) return [raw || '', '', '', ''];
   const r = JSON.parse(raw.slice(4));
-  if (!Array.isArray(r) || r.length !== 4 || !r.every(v=>typeof v === 'string')) throw Error('Hubungan tidak valid.');
+  if (!Array.isArray(r) || ![4,5].includes(r.length) || !r.slice(0,4).every(v=>typeof v === 'string')) throw Error('Hubungan tidak valid.');
+  if (r.length === 5 && !Array.isArray(r[4])) throw Error('Riwayat pernikahan tidak valid.');
   return r;
 }
 
 
+const pairKey = (a,b)=>JSON.stringify([a,b].sort());
+let marriages;
+function marriageText(m) {
+  const status = {unknown:'Status belum diisi',active:'Berlangsung',divorced:'Bercerai',ownerDied:'Wafat: '+people.get(m.owner).nama,spouseDied:'Wafat: '+people.get(m.spouse).nama};
+  return 'Pernikahan ke-'+m.order+' bagi '+people.get(m.owner).nama+' · '+status[m.status]+(m.start?' · Nikah '+m.start:'')+(m.end?' · Berakhir '+m.end:'');
+}
+function marriageEditor(group,refs,self) {
+  const section = element('fieldset'); section.append(element('legend','Riwayat pernikahan'));
+  const rows = element('div'), add = element('button','+ Tambah pernikahan'); add.type='button';
+  const entries = new Map();
+  function insert(m) {
+    const row = element('fieldset');
+    function field(title,control) { const label=element('label',title); label.append(control); row.append(label); return control; }
+    const spouse = field('Pasangan terdaftar',element('select')); spouse.required=true;
+    spouse.add(new Option('Pilih anggota',''));
+    for (const [id,p] of people) if (id!==self) spouse.add(new Option(p.nama,id));
+    spouse.value=m.spouse;
+    const order=field('Urutan pernikahan pada profil ini',element('input')); order.type='number'; order.min='1'; order.required=true; order.value=m.order;
+    const status=field('Status pernikahan',element('select'));
+    for (const [value,text] of Object.entries({unknown:'Belum diketahui',active:'Berlangsung',ownerDied:'Anggota ini wafat',spouseDied:'Pasangan wafat',divorced:'Bercerai'})) status.add(new Option(text,value));
+    status.value=m.status;
+    const start=field('Tanggal pernikahan (opsional)',element('input')); start.type='date'; start.value=m.start;
+    const end=field('Tanggal wafat atau perceraian (opsional)',element('input')); end.type='date'; end.value=m.end;
+    function sync() { end.disabled=['unknown','active'].includes(status.value); end.min=start.value; }
+    start.onchange=status.onchange=sync; sync();
+    const remove=element('button','Lepas catatan ini'); remove.type='button'; remove.onclick=()=>{row.remove();entries.delete(row);};
+    row.append(remove); rows.append(row);
+    entries.set(row,()=>({spouse:spouse.value,order:Number(order.value),status:status.value,start:start.value,end:end.disabled?'':end.value}));
+  }
+  for (const m of refs[4] || []) insert(m);
+  for (const m of marriages.values()) if(m.spouse===self && m.owner!==self) section.append(element('p',marriageText(m)+' · Edit melalui profil '+people.get(m.owner).nama));
+  add.onclick=()=>insert({spouse:'',order:1+Math.max(0,...Array.from(entries.values(),fn=>fn().order)),status:'unknown',start:'',end:''});
+  section.append(rows,add); group.append(section);
+  return {add,records:()=>Array.from(entries.values(),fn=>fn())};
+}
 function relationForm(raw, self) {
   const refs = familyRefs_(raw);
   const group = element('fieldset');
@@ -54,12 +90,28 @@ function relationForm(raw, self) {
     if (refs[i] && !people.has(refs[i])) select.add(new Option('Referensi lama: '+refs[i],refs[i]));
     select.value = refs[i]; label.append(select); group.append(label); return select;
   });
-  return {group, value() {
+  const pairLabel=element('label','Pasangan orang tua');
+  const pairs=element('select'); pairs.add(new Option('Pilih masing-masing orang tua / baru satu diketahui',''));
+  const choices=new Set();
+  function offer(a,b) {
+    if(!a || !b || a===self || b===self) return;
+    const key=pairKey(a,b); if(choices.has(key)) return; choices.add(key);
+    pairs.add(new Option(people.get(a).nama+' dan '+people.get(b).nama,key));
+  }
+  for(const [id,rel] of links) { for(const spouse of rel.partners) offer(id,spouse); if(rel.parents.size===2) offer(...rel.parents); }
+  const syncPair=()=>{pairs.value=pairKey(selects[0].value,selects[1].value); if(pairs.selectedIndex<0) pairs.value='';};
+  selects[0].onchange=selects[1].onchange=syncPair; syncPair();
+  pairs.onchange=()=>{if(pairs.value) [selects[0].value,selects[1].value]=JSON.parse(pairs.value); else {selects[0].value='';selects[1].value='';}};
+  pairLabel.append(pairs); selects[0].closest('label').before(pairLabel);
+  const history=marriageEditor(group,refs,self);
+  return {group,addMarriage:()=>history.add.click(),value() {
     const values = selects.map(s=>s.value);
+    const records=history.records(); if(records.length) return 'rel:'+JSON.stringify([...values,records]);
     return values.slice(1).some(Boolean) ? 'rel:'+JSON.stringify(values) : values[0];
   }};
 }
 function indexFamily(rows) {
+  marriages=new Map();
   people = new Map(rows.map(m=>[String(m.id),m]));
   links = new Map([...people.keys()].map(id=>[id,{parents:new Set(),partners:new Set(),kids:new Set()}]));
   function connect(parent,child) {
@@ -69,6 +121,9 @@ function indexFamily(rows) {
   }
   for (const [id,m] of people) {
     const [first,second,spouse] = familyRefs_(String(m.parentId || ''));
+    for(const m of familyRefs_(String(m.parentId || ''))[4] || []) if(links.has(m.spouse)) {
+      marriages.set(pairKey(id,m.spouse),{...m,owner:id}); links.get(id).partners.add(m.spouse); links.get(m.spouse).partners.add(id);
+    }
     connect(first,id); connect(second,id);
     if (links.has(spouse)) { links.get(id).partners.add(spouse); links.get(spouse).partners.add(id); }
   }
@@ -107,6 +162,11 @@ function card(member, compact) {
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
   if (!compact) {
     if (member.telepon) box.append(element('p','No. telepon/WA: '+member.telepon));
+    for(const spouse of links.get(String(member.id)).partners) {
+      const record=marriages.get(pairKey(String(member.id),spouse));
+      if(record) box.append(element('p',people.get(spouse).nama+' · '+marriageText(record)));
+    }
+    const add=element('button','+ Tambah pernikahan'); add.type='button'; add.onclick=()=>openEdit(member,true); box.append(add);
     const edit = element('button','Edit informasi');
     edit.type = 'button';
     edit.onclick = () => openEdit(member);
@@ -152,7 +212,7 @@ function openRemoval(member) {
   };
   dialog.showModal(); cancel.focus();
 }
-function openEdit(member) {
+function openEdit(member,addMarriage=false) {
   const dialog = element('dialog');
   dialog.style.cssText = 'width:min(32rem,94vw);max-height:90vh;overflow:auto;border:1px solid #aabdb2;border-radius:.8rem';
   const form = element('form');
@@ -179,6 +239,7 @@ function openEdit(member) {
   const relation = relationForm(String(member.parentId || ''),String(member.id));
   fields.append(relation.group);
   const originalRelation = relation.value();
+  if(addMarriage) relation.addMarriage();
   const fileLabel = element('label','Ganti foto (opsional)');
   const file = element('input'); file.type = 'file'; file.accept = 'image/*'; fileLabel.append(file);
   const preview = element('img',null,'avatar'); preview.alt = 'Pratinjau foto anggota'; preview.hidden = true;
@@ -224,71 +285,80 @@ function openEdit(member) {
   };
   dialog.showModal();
 }
-function coupleNode(member) {
-  const main = card(member,true);
-  const partners = Array.from(links.get(String(member.id)).partners,id=>card(people.get(id),true));
-  const name = String(member.pasangan || '').trim();
-  if (!partners.length && name && !['-','–','—'].includes(name)) {
-    const named = element('article',null,'card');
-    named.append(element('b',name)); partners.push(named);
+function planBranches(people,links,marriages) {
+  const plans=new Map(), levels=new Map(), active=new Set();
+  function generation(id) {
+    if(levels.has(id)) return levels.get(id);
+    if(active.has(id)) throw Error('Hubungan orang tua membentuk lingkaran.');
+    active.add(id); let level=1;
+    for(const p of links.get(id).parents) level=Math.max(level,1+generation(p));
+    active.delete(id); levels.set(id,level); return level;
   }
-  if (!partners.length) return main;
-  const pair = element('div',null,'couple-node');
-  pair.style.cssText = 'display:inline-flex;align-items:center;width:max-content;vertical-align:middle';
-  const column = element('div');
-  column.style.cssText = 'display:grid;gap:.5rem;position:relative';
-  const bridge = element('span');
-  bridge.style.cssText = 'display:block;width:18px;border-top:2px solid #17745a';
-  pair.append(main,bridge,column);
-  partners.forEach((partner,i)=>{
-    const row = element('div');
-    row.style.cssText = 'position:relative;display:flex;align-items:center';
-    if (partners.length > 1) {
-      const spine = element('span');
-      spine.style.cssText = 'position:absolute;left:0;border-left:2px solid #17745a;top:'+(i===0?'50%':'-.5rem')+';bottom:'+(i===partners.length-1?'50%':'0');
-      row.append(spine);
+  for(const id of people.keys()) { generation(id); plans.set(id,new Map()); }
+  function anchor(a,b) {
+    if(!b) return a;
+    const delta=levels.get(a)-levels.get(b) || links.get(a).partners.size-links.get(b).partners.size || links.get(a).kids.size-links.get(b).kids.size;
+    return delta>0 ? a : delta<0 ? b : [a,b].sort()[0];
+  }
+  const companions=new Set();
+  function branch(a,b='') {
+    const owner=anchor(a,b), other=b ? (owner===a ? b : a) : '';
+    const groups=plans.get(owner);
+    if(!groups.has(other)) groups.set(other,{other,kids:[],record:other && marriages.get(pairKey(owner,other))});
+    if(other) companions.add(other);
+    return groups.get(other);
+  }
+  for(const [id,rel] of links) {
+    for(const spouse of rel.partners) branch(id,spouse);
+    if(rel.parents.size) branch(...rel.parents).kids.push(people.get(id));
+  }
+  const roots=[];
+  for(const [id,groups] of plans) {
+    if(!links.get(id).parents.size && (groups.size || !companions.has(id))) roots.push(people.get(id));
+    for(const group of groups.values()) group.kids.sort(compareBirthOrder);
+  }
+  return {plans,roots,depth:Math.max(0,...levels.values())};
+}
+function renderBranches(tree,model) {
+  const queue=model.roots.map(member=>({member,list:tree}));
+  for(let i=0;i<queue.length;i++) {
+    const {member,list}=queue[i], id=String(member.id);
+    const groups=[...model.plans.get(id).values()].sort((a,b)=>(a.record?.order || Infinity)-(b.record?.order || Infinity));
+    const namedPartner=String(member.pasangan || '').trim();
+    if(!links.get(id).partners.size && namedPartner && !['-','–','—'].includes(namedPartner)) groups.unshift({other:'',name:namedPartner,kids:[]});
+    if(!groups.length) groups.push({other:'',kids:[]});
+    const item=element('li'), lanes=element('div'); lanes.style.cssText='display:flex;align-items:flex-start;justify-content:center;gap:1rem;width:max-content;margin:auto';
+    list.append(item); item.append(lanes);
+    for(const group of groups) {
+      const lane=element('div'); lane.style.cssText='display:flex;flex-direction:column;align-items:center'; lanes.append(lane);
+      const row=element('div'); row.style.cssText='display:flex;align-items:center;width:max-content;margin:auto';
+      row.append(card(member,true)); lane.append(row);
+      if(group.other) {
+        const bridge=element('span',group.record?'Nikah ke-'+group.record.order:(links.get(id).partners.has(group.other)?'Pasangan':'Orang tua'));
+        bridge.style.cssText='width:76px;position:relative;border-top:2px solid #17745a;height:0;text-align:center;color:#175d49;font-size:11px';
+        if(group.kids.length) { const stem=element('i'); stem.style.cssText='position:absolute;left:50%;top:14px;height:120px;border-left:2px solid #94a3b8'; bridge.append(stem); }
+        row.style.overflow='hidden'; row.append(bridge,card(people.get(group.other),true));
+        if(group.record) lane.append(element('small',marriageText(group.record)));
+      } else if(group.name) {
+        const line=element('span','Pasangan'); line.style.cssText='width:76px;border-top:2px solid #17745a;text-align:center;font-size:11px';
+        row.append(line,element('article',group.name,'card'));
+      }
+      if(group.kids.length) {
+        if(!group.other) lane.append(element('small','Satu orang tua tercatat'));
+        const sub=element('ul'); lane.append(sub);
+        for(const child of group.kids) queue.push({member:child,list:sub});
+      }
     }
-    const line = element('span','Pasangan');
-    line.style.cssText = 'position:relative;display:block;box-sizing:border-box;width:64px;height:0;border-top:2px solid #17745a;color:#175d49;font:11px/1.5 sans-serif;text-align:center';
-    row.append(line,partner); column.append(row);
-  });
-  return pair;
+  }
 }
 function render(rows) {
   indexFamily(rows);
-  const children = new Map(rows.map(m=>[String(m.id),[]]));
-  if (children.size !== rows.length) throw new Error('Ada ID anggota yang sama. Periksa Sheet Anggota.');
-  const roots = [];
-  for (const m of rows) {
-    const [parent] = links.get(String(m.id)).parents;
-    (parent && children.has(parent) ? children.get(parent) : roots).push(m);
-  }
-  for (const siblings of children.values()) siblings.sort(compareBirthOrder);
-  const tree = element('ul');
-  const branches = roots.filter(m=>{
-    const id = String(m.id), rel = links.get(id);
-    if (children.get(id).length) return true;
-    if (rel.kids.size) return false;
-    if (!rel.partners.size) return true;
-    return ![...rel.partners].some(p=>links.get(p).parents.size || children.get(p).length || p < id);
-  });
-  const queue = branches.map(m=>({m,level:1,list:tree}));
-  let depth = 0;
-  for (let i=0;i<queue.length;i++) {
-    const {m,level,list} = queue[i];
-    depth = Math.max(depth,level);
-    const li = element('li');
-    li.append(coupleNode(m)); list.append(li);
-    const kids = children.get(String(m.id));
-    if (kids.length) {
-      const sub = element('ul'); li.append(sub);
-      for (const child of kids) queue.push({m:child,level:level+1,list:sub});
-    }
-  }
+  if(people.size!==rows.length) throw Error('Ada ID anggota yang sama.');
+  const tree=element('ul');
+  const model=planBranches(people,links,marriages);
+  renderBranches(tree,model);
   const empty = () => element('p','Belum ada data.');
-  const cycle = queue.length + roots.length - branches.length !== rows.length;
   $('tree').replaceChildren(rows.length ? tree : empty());
-  if (cycle) $('tree').append(element('p','Sebagian hubungan membentuk lingkaran. Periksa kolom parentId di Sheet.'));
   $('list').replaceChildren(...(rows.length ? rows.map(m=>card(m,false)) : [empty()]));
   const oldLabel = $('parents').closest('label');
   const nextGroup = relationForm(addGroup?.value() || '','');
@@ -300,9 +370,9 @@ function render(rows) {
     row.append(element('b',m.nama),element('small',m.alamatDomisili || '–')); return row;
   }) : [empty()]));
   $('total').textContent = rows.length; $('count').textContent = rows.length+' Anggota';
-  $('depth').textContent = cycle ? 'Periksa data' : depth;
+  $('depth').textContent = model.depth;
   $('gender').textContent = ['Laki-laki','Perempuan'].map(g=>rows.filter(m=>m.gender === g).length).join(' / ');
-  $('pdf').disabled = !rows.length || cycle;
+  $('pdf').disabled = !rows.length;
 }
 async function request(options) {
   const response = await fetch('/api/anggota',{cache:'no-store',...options});
@@ -373,7 +443,7 @@ $('form').onsubmit = async event => {
     $('fields').disabled = false;
     $('message').textContent = 'Belum terkonfirmasi. '+err.message+' Periksa Sheet sebelum mengirim ulang.'; return;
   }
-  $('form').reset(); photo = Promise.resolve(''); $('preview').hidden = true;
+  $('form').reset(); addGroup.group.remove(); addGroup=null; photo = Promise.resolve(''); $('preview').hidden = true;
   $('fields').disabled = false; $('message').textContent = 'Anggota berhasil disimpan.'; await load();
 };
 function setupTreeZoom() {
