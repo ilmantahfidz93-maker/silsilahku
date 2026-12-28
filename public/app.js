@@ -174,6 +174,11 @@ function showOnTree(id) {
   const target = $('tree').querySelector('[data-member-id="'+CSS.escape(String(id))+'"]');
   if (!target) return;
   document.querySelector('[data-tab="diagram"]').click();
+  for(let parent=target.parentElement; parent; parent=parent.parentElement) {
+    if(parent.hidden && parent.classList.contains('descendant-panel')) {
+      $('tree').querySelector('[aria-controls="'+parent.id+'"]').click();
+    }
+  }
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'center',inline:'center'});
   target.classList.add('found-member');
@@ -182,6 +187,11 @@ function showOnTree(id) {
 $('tree').parentElement.classList.add('tree-canvas');
 const familyStyles = element('style');
 familyStyles.textContent = `
+#tree .branch-toggle {display:block;margin:.6rem auto 0;padding:.45rem .75rem;color:#234638;background:#eaf2eb;border:1px solid #829786;border-radius:.6rem}
+@media screen {#tree:not(.export-tree) .descendant-panel[hidden],#tree:not(.export-tree) .marriage-branches:not(:has(> li:not([hidden]))) {display:none}}
+#tree.export-tree .branch-toggle {display:none}
+@media print {#tree .branch-toggle {display:none} #tree .descendant-panel[hidden] {display:flex!important}}
+
 .family-metrics,.family-charts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem;margin:1rem 0}
 .metric,.stat-chart {padding:1.2rem;border:1px solid #cbd9cf;border-radius:1rem;background:white}
 .metric {background:#eaf2eb;color:#234638}.metric strong {display:block;font-size:2rem}
@@ -389,8 +399,21 @@ function planBranches(people,links,marriages) {
 }
 function renderBranches(tree,model) {
   const queue=model.roots.map(member=>({member,list:tree}));
-  function childrenBelow(container,kids) {
+  let sequence=0;
+  function childrenBelow(container,kids,controlHost,grouped=false) {
     const sub=element('ul'); container.append(sub);
+    const panel=grouped ? container : sub;
+    panel.id='descendants-'+(++sequence);
+    panel.classList.add('descendant-panel');
+    const toggle=element('button',null,'branch-toggle');
+    toggle.type='button'; toggle.setAttribute('aria-controls',panel.id);
+    function expand(open) {
+      panel.hidden=!open;
+      toggle.setAttribute('aria-expanded',String(open));
+      toggle.textContent=open ? '▴ Tutup cabang' : '▾ Lihat '+kids.length+' anak';
+    }
+    toggle.onclick=()=>expand(panel.hidden);
+    controlHost.append(toggle); expand(false);
     for(const child of kids) queue.push({member:child,list:sub});
   }
   for(let i=0;i<queue.length;i++) {
@@ -399,7 +422,8 @@ function renderBranches(tree,model) {
     const item=element('li'); list.append(item);
     const row=element('div',null,'family-generation');
     row.style.cssText='display:flex;align-items:center;width:max-content';
-    row.append(card(member,true)); item.append(row);
+    const ownerCard=card(member,true), partnerCards=new Map();
+    row.append(ownerCard); item.append(row);
     const partners=groups.filter(group=>group.other);
     const named=String(member.pasangan || '').trim();
     if(!links.get(id).partners.size && named && !['-','–','—'].includes(named)) partners.push({name:named});
@@ -413,20 +437,20 @@ function renderBranches(tree,model) {
         link.style.cssText='width:68px;text-align:center;border-top:2px solid #476653;height:0;font-size:11px;color:#175d49';
         const box=group.other?card(people.get(group.other),true):element('article',group.name,'card');
         if(group.record) box.append(element('small',marriageText(group.record)));
-        partner.append(link,box);
+        partnerCards.set(group.other,box); partner.append(link,box);
       }
     }
     const families=groups.filter(group=>group.kids.length);
     if(!families.length) continue;
     if(families.length===1 && (partners.length===0 || (partners.length===1 && families[0].other))) {
-      childrenBelow(item,families[0].kids); continue;
+      childrenBelow(item,families[0].kids,partnerCards.get(families[0].other) || ownerCard); continue;
     }
-    const branches=element('ul'); item.append(branches);
+    const branches=element('ul',null,'marriage-branches'); item.append(branches);
     for(const group of families) {
       const branch=element('li'); branches.append(branch);
       const label=group.other?'Anak '+member.nama+' dan '+people.get(group.other).nama:'Anak '+member.nama+' · satu orang tua tercatat';
       const caption=element('small',label); caption.style.cssText='padding:.25rem .65rem;border:1px solid #c5dacf;border-radius:.5rem;color:#175d49;background:#eff7f2;max-width:22rem;text-align:center';
-      branch.append(caption); childrenBelow(branch,group.kids);
+      branch.append(caption); childrenBelow(branch,group.kids,partnerCards.get(group.other) || ownerCard,true);
     }
   }
 }
@@ -641,7 +665,7 @@ setupTreeZoom();
 $('pdf').onclick = async () => {
   const btn = $('pdf'); btn.disabled = true;
   try {
-    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#EAF2EB',onclone:doc=>{doc.getElementById('tree').style.zoom='1';}});
+    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#EAF2EB',onclone:doc=>{const tree=doc.getElementById('tree'); tree.style.zoom='1'; tree.classList.add('export-tree'); for(const panel of tree.querySelectorAll('.descendant-panel')) panel.hidden=false;}});
     const pdf = new window.jspdf.jsPDF({orientation:canvas.width>=canvas.height?'landscape':'portrait',unit:'pt',format:'a4'});
     const size = pdf.internal.pageSize;
     const scale = Math.min((size.getWidth()-32)/canvas.width,(size.getHeight()-32)/canvas.height);
