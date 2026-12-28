@@ -182,6 +182,14 @@ function showOnTree(id) {
 $('tree').parentElement.classList.add('tree-canvas');
 const familyStyles = element('style');
 familyStyles.textContent = `
+.family-metrics,.family-charts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem;margin:1rem 0}
+.metric,.stat-chart {padding:1.2rem;border:1px solid #cbd9cf;border-radius:1rem;background:white}
+.metric {background:#eaf2eb;color:#234638}.metric strong {display:block;font-size:2rem}
+.stat-chart h3 {margin:0 0 1rem}.composition-body {display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.family-donut {width:7rem;aspect-ratio:1;border-radius:50%;position:relative}.family-donut::after {content:'';position:absolute;inset:24%;background:white;border-radius:50%}
+.family-legend {padding:0;margin:0;list-style:none;flex:1;min-width:11rem}.family-legend li {display:flex;align-items:center;gap:.5rem;margin:.6rem 0}.family-legend i {width:.75rem;height:.75rem;border-radius:50%}.family-legend b {margin-left:auto}
+.generation-row {display:grid;grid-template-columns:auto 1fr 3ch;align-items:center;gap:.6rem;margin:.7rem 0}.generation-row b {text-align:right}.generation-track {height:.65rem;background:#eaf2eb;border-radius:1rem;overflow:hidden}.generation-track span {height:100%;display:block;background:#39775f;border-radius:inherit}
+
 .member-search {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:1rem 0}
 .member-search input {width:min(100%,25rem);flex:1 1 12rem;max-width:25rem}
 .member-search input::-webkit-search-cancel-button {display:none}
@@ -422,6 +430,92 @@ function renderBranches(tree,model) {
     }
   }
 }
+function countGenerations(relations) {
+  // Pasangan dan orang tua bersama berada pada tingkat yang sama.
+  const peers = new Map();
+  for (const [id, rel] of relations) peers.set(id, new Set(rel.partners));
+  for (const {parents} of relations.values()) {
+    const ids = [...parents];
+    for (const id of ids.slice(1)) {
+      peers.get(ids[0]).add(id);
+      peers.get(id).add(ids[0]);
+    }
+  }
+  const groups = new Map(), families = [];
+  for (const id of peers.keys()) {
+    if (groups.has(id)) continue;
+    const family = {size:0, children:new Set(), pending:0, level:1};
+    families.push(family);
+    const queue = [id]; groups.set(id, family);
+    for (let i=0; i<queue.length; i++) {
+      family.size++;
+      for (const other of peers.get(queue[i])) {
+        if (!groups.has(other)) { groups.set(other,family); queue.push(other); }
+      }
+    }
+  }
+  for (const [id, rel] of relations) {
+    const child = groups.get(id);
+    for (const parentId of rel.parents) {
+      const parent = groups.get(parentId);
+      if (!parent.children.has(child)) { parent.children.add(child); child.pending++; }
+    }
+  }
+  const ready = families.filter(f => !f.pending), counts = [];
+  for (let i=0; i<ready.length; i++) {
+    const family = ready[i], level = family.level-1;
+    counts[level] = (counts[level] || 0) + family.size;
+    for (const child of family.children) {
+      child.level = Math.max(child.level, family.level+1);
+      if (--child.pending === 0) ready.push(child);
+    }
+  }
+  return counts;
+}
+function renderStatistics(rows) {
+  const panel = $('ringkasan'), counts = countGenerations(links);
+  const metrics = element('div',null,'family-metrics');
+  for (const [label,value] of [['Total anggota terdaftar',rows.length],['Jumlah generasi',counts.length]]) {
+    const tile = element('div',null,'metric');
+    tile.append(element('span',label),element('strong',value)); metrics.append(tile);
+  }
+  panel.replaceChildren(element('h2','Ringkasan Keturunan'),metrics);
+  if (!rows.length) { panel.append(element('p','Belum ada anggota terdaftar.')); return; }
+  const charts = element('div',null,'family-charts');
+  const composition = element('section',null,'stat-chart');
+  composition.append(element('h3','Komposisi anggota'));
+  const body = element('div',null,'composition-body'), donut = element('div',null,'family-donut');
+  donut.setAttribute('aria-hidden','true');
+  const legend = element('ul',null,'family-legend'), stops = [];
+  const totals = [0,0,0];
+  for (const member of rows) {
+    const gender = String(member.gender || '').trim().toLowerCase();
+    totals[gender === 'laki-laki' ? 0 : gender === 'perempuan' ? 1 : 2]++;
+  }
+  let used = 0;
+  const percent = new Intl.NumberFormat('id-ID',{style:'percent',maximumFractionDigits:1});
+  for (const [i,label] of ['Laki-laki','Perempuan','Belum diisi'].entries()) {
+    const n = totals[i], color = ['#266c57','#ae7429','#738186'][i];
+    if (i === 2 && !n) continue;
+    const start = used/rows.length*100; used += n;
+    stops.push(color+' '+start+'% '+(used/rows.length*100)+'%');
+    const item = element('li'), dot = element('i'); dot.style.background = color;
+    item.append(dot,element('span',label),element('b',n+' ('+percent.format(n/rows.length)+')')); legend.append(item);
+  }
+  donut.style.background = 'conic-gradient('+stops.join(',')+')';
+  body.append(donut,legend); composition.append(body);
+  const distribution = element('section',null,'stat-chart');
+  distribution.append(element('h3','Anggota per generasi'));
+  const max = Math.max(1,...counts);
+  counts.forEach((n,i) => {
+    const row = element('div',null,'generation-row'), track = element('div',null,'generation-track');
+    const bar = element('span'); bar.style.width = (n/max*100)+'%'; track.append(bar);
+    row.append(element('span','Generasi '+(i+1)),track,element('b',n)); distribution.append(row);
+  });
+  const unresolved = rows.length-counts.reduce((a,b)=>a+b,0);
+  if (unresolved) distribution.append(element('p','Generasi belum dapat ditentukan: '+unresolved+' anggota.'));
+  charts.append(composition,distribution); panel.append(charts);
+}
 function render(rows) {
   indexFamily(rows);
   if(people.size!==rows.length) throw Error('Ada ID anggota yang sama.');
@@ -437,13 +531,8 @@ function render(rows) {
   oldLabel.style.display = 'none';
   if (addGroup) addGroup.group.replaceWith(nextGroup.group); else oldLabel.after(nextGroup.group);
   addGroup = nextGroup;
-  $('summary').replaceChildren(...(rows.length ? rows.map(m=>{
-    const row = element('div',null,'row');
-    row.append(element('b',m.nama),element('small',m.alamatDomisili || '–')); return row;
-  }) : [empty()]));
-  $('total').textContent = rows.length; $('count').textContent = rows.length+' Anggota';
-  $('depth').textContent = model.depth;
-  $('gender').textContent = ['Laki-laki','Perempuan'].map(g=>rows.filter(m=>m.gender === g).length).join(' / ');
+  renderStatistics(rows);
+  $('count').textContent = rows.length+' Anggota';
   $('pdf').disabled = !rows.length;
 }
 async function request(options) {
