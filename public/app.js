@@ -143,8 +143,64 @@ function appendFamily(box,member,compact) {
   for (const spouseId of rel.partners) for (const id of links.get(spouseId).parents) inLaws.add(id);
   if (inLaws.size) box.append(element('p','Menantu dari: '+names(inLaws)));
 }
+const searchBar = element('div', null, 'member-search');
+const search = element('input');
+search.type = 'search';
+search.placeholder = 'Cari nama anggota…';
+search.setAttribute('aria-label', 'Cari nama anggota');
+search.setAttribute('aria-controls', 'list');
+const clearSearch = element('button', '×');
+clearSearch.type = 'button';
+clearSearch.setAttribute('aria-label', 'Hapus pencarian');
+const results = element('small');
+results.setAttribute('role', 'status');
+searchBar.append(search, clearSearch, results);
+$('list').before(searchBar);
+function filterMembers() {
+  const query = search.value.trim().toLocaleLowerCase('id');
+  let matches = 0;
+  for (const item of $('list').children) {
+    if (!item.dataset.memberName) continue;
+    item.hidden = !item.dataset.memberName.includes(query);
+    if (!item.hidden) matches++;
+  }
+  clearSearch.hidden = !search.value;
+  results.textContent = query ? (matches ? matches+' anggota ditemukan' : 'Tidak ada anggota dengan nama tersebut.') : '';
+}
+search.oninput = filterMembers;
+clearSearch.onclick = () => { search.value = ''; filterMembers(); search.focus(); };
+filterMembers();
+function showOnTree(id) {
+  const target = $('tree').querySelector('[data-member-id="'+CSS.escape(String(id))+'"]');
+  if (!target) return;
+  document.querySelector('[data-tab="diagram"]').click();
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'center',inline:'center'});
+  target.classList.add('found-member');
+  window.setTimeout(() => target.classList.remove('found-member'), 4000);
+}
+$('tree').parentElement.classList.add('tree-canvas');
+const familyStyles = element('style');
+familyStyles.textContent = `
+.member-search {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:1rem 0}
+.member-search input {width:min(100%,25rem);flex:1 1 12rem;max-width:25rem}
+.member-search input::-webkit-search-cancel-button {display:none}
+.member-search small {color:#345641}
+.tree-canvas,#tree {background:#EAF2EB}
+#tree .card,#list .card {background:#FFF4DC;border-color:#829786;color:#234638}
+#list .card[hidden] {display:none}
+#tree ul::before,#tree li::before,#tree li::after {border-color:#476653}
+#tree .found-member {outline:4px solid #946B22;outline-offset:2px}
+`;
+document.head.append(familyStyles);
 function card(member, compact) {
   const box = element('article',null,'card');
+  if (compact) {
+    box.dataset.memberId = String(member.id);
+    box.tabIndex = -1;
+  } else {
+    box.dataset.memberName = String(member.nama).toLocaleLowerCase('id');
+  }
   const heading = element('div',null,'person');
   const initial = element('span',String(member.nama).charAt(0),'avatar');
   const src = String(member.fotoUrl || '');
@@ -166,6 +222,10 @@ function card(member, compact) {
       const record=marriages.get(pairKey(String(member.id),spouse));
       if(record) box.append(element('p',people.get(spouse).nama+' · '+marriageText(record)));
     }
+    const locate = element('button','Lihat di diagram');
+    locate.type = 'button';
+    locate.onclick = () => showOnTree(member.id);
+    box.append(locate, document.createTextNode(' '));
     const add=element('button','+ Tambah pernikahan'); add.type='button'; add.onclick=()=>openEdit(member,true); box.append(add);
     const edit = element('button','Edit informasi');
     edit.type = 'button';
@@ -336,13 +396,13 @@ function renderBranches(tree,model) {
     const named=String(member.pasangan || '').trim();
     if(!links.get(id).partners.size && named && !['-','–','—'].includes(named)) partners.push({name:named});
     if(partners.length) {
-      const bar=element('span'); bar.style.cssText='width:16px;border-top:2px solid #17745a'; row.append(bar);
+      const bar=element('span'); bar.style.cssText='width:16px;border-top:2px solid #476653'; row.append(bar);
       const column=element('div'); column.style.cssText='display:grid'; row.append(column);
       for(const [index,group] of partners.entries()) {
         const partner=element('div'); partner.style.cssText='position:relative;display:flex;align-items:center;padding:.2rem 0'; column.append(partner);
-        if(partners.length>1){const spine=element('span'); spine.style.cssText='position:absolute;border-left:2px solid #17745a;left:0;top:'+(index===0?'50%':'0')+';bottom:'+(index===partners.length-1?'50%':'0');partner.append(spine);}
+        if(partners.length>1){const spine=element('span'); spine.style.cssText='position:absolute;border-left:2px solid #476653;left:0;top:'+(index===0?'50%':'0')+';bottom:'+(index===partners.length-1?'50%':'0');partner.append(spine);}
         const link=element('small',group.other && !links.get(id).partners.has(group.other)?'Orang tua':'Pasangan');
-        link.style.cssText='width:68px;text-align:center;border-top:2px solid #17745a;height:0;font-size:11px;color:#175d49';
+        link.style.cssText='width:68px;text-align:center;border-top:2px solid #476653;height:0;font-size:11px;color:#175d49';
         const box=group.other?card(people.get(group.other),true):element('article',group.name,'card');
         if(group.record) box.append(element('small',marriageText(group.record)));
         partner.append(link,box);
@@ -371,6 +431,7 @@ function render(rows) {
   const empty = () => element('p','Belum ada data.');
   $('tree').replaceChildren(rows.length ? tree : empty());
   $('list').replaceChildren(...(rows.length ? rows.map(m=>card(m,false)) : [empty()]));
+  filterMembers();
   const oldLabel = $('parents').closest('label');
   const nextGroup = relationForm(addGroup?.value() || '','');
   oldLabel.style.display = 'none';
@@ -491,7 +552,7 @@ setupTreeZoom();
 $('pdf').onclick = async () => {
   const btn = $('pdf'); btn.disabled = true;
   try {
-    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#ffffff',onclone:doc=>{doc.getElementById('tree').style.zoom='1';}});
+    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#EAF2EB',onclone:doc=>{doc.getElementById('tree').style.zoom='1';}});
     const pdf = new window.jspdf.jsPDF({orientation:canvas.width>=canvas.height?'landscape':'portrait',unit:'pt',format:'a4'});
     const size = pdf.internal.pageSize;
     const scale = Math.min((size.getWidth()-32)/canvas.width,(size.getHeight()-32)/canvas.height);
