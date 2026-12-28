@@ -15,6 +15,18 @@ document.querySelector('nav').onclick = event => {
     tab.setAttribute('aria-pressed',String(active));
   }
 };
+const orderLabel = element('label','Anak ke- (opsional)');
+const orderInput = element('input');
+orderInput.name = 'anakKe'; orderInput.type = 'text'; orderInput.inputMode = 'numeric';
+orderInput.pattern = '[1-9][0-9]*'; orderInput.maxLength = 15;
+orderInput.placeholder = 'Contoh: 2'; orderInput.title = 'Isi bilangan bulat mulai dari 1.';
+orderLabel.append(orderInput);
+$('form').elements.tanggalLahir.closest('label').after(orderLabel);
+function compareBirthOrder(a,b) {
+  const first = Number(a.anakKe) || Infinity;
+  const second = Number(b.anakKe) || Infinity;
+  return first === second ? 0 : first - second;
+}
 const phoneLabel = element('label','No. telepon/WA (opsional)');
 const phoneInput = element('input');
 phoneInput.name = 'telepon'; phoneInput.type = 'tel'; phoneInput.maxLength = 40;
@@ -90,6 +102,7 @@ function card(member, compact) {
   const birth = [member.tempatLahir,String(member.tanggalLahir || '').split(/[T ]/)[0]].filter(x=>x && x !== '-').join(', ');
   info.append(element('b',member.nama),element('p',birth || '–'));
   heading.append(info); box.append(heading);
+  if (member.anakKe) box.append(element('p','Anak ke-'+member.anakKe));
   appendFamily(box,member,compact);
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
   if (!compact) {
@@ -147,7 +160,7 @@ function openEdit(member) {
   const title = element('h2','Edit informasi anggota');
   dialog.setAttribute('aria-label',title.textContent);
   const initial = new Map();
-  for (const key of ['nama','gender','tempatLahir','tanggalLahir','pasangan','alamatDomisili','telepon']) {
+  for (const key of ['nama','gender','tempatLahir','tanggalLahir','anakKe','pasangan','alamatDomisili','telepon']) {
     const label = $('form').elements[key].closest('label').cloneNode(true);
     const control = label.querySelector('input,select,textarea');
     control.removeAttribute('id');
@@ -250,6 +263,7 @@ function render(rows) {
     const [parent] = links.get(String(m.id)).parents;
     (parent && children.has(parent) ? children.get(parent) : roots).push(m);
   }
+  for (const siblings of children.values()) siblings.sort(compareBirthOrder);
   const tree = element('ul');
   const branches = roots.filter(m=>{
     const id = String(m.id), rel = links.get(id);
