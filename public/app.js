@@ -120,8 +120,8 @@ function indexFamily(rows) {
     }
   }
   for (const [id,m] of people) {
-    const [first,second,spouse] = familyRefs_(String(m.parentId || ''));
-    for(const m of familyRefs_(String(m.parentId || ''))[4] || []) if(links.has(m.spouse)) {
+    const [first,second,spouse,,records=[]] = familyRefs_(String(m.parentId || ''));
+    for(const m of records) if(links.has(m.spouse)) {
       marriages.set(pairKey(id,m.spouse),{...m,owner:id}); links.get(id).partners.add(m.spouse); links.get(m.spouse).partners.add(id);
     }
     connect(first,id); connect(second,id);
