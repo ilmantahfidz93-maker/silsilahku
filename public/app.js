@@ -321,33 +321,44 @@ function planBranches(people,links,marriages) {
 }
 function renderBranches(tree,model) {
   const queue=model.roots.map(member=>({member,list:tree}));
+  function childrenBelow(container,kids) {
+    const sub=element('ul'); container.append(sub);
+    for(const child of kids) queue.push({member:child,list:sub});
+  }
   for(let i=0;i<queue.length;i++) {
     const {member,list}=queue[i], id=String(member.id);
     const groups=[...model.plans.get(id).values()].sort((a,b)=>(a.record?.order || Infinity)-(b.record?.order || Infinity));
-    const namedPartner=String(member.pasangan || '').trim();
-    if(!links.get(id).partners.size && namedPartner && !['-','–','—'].includes(namedPartner)) groups.unshift({other:'',name:namedPartner,kids:[]});
-    if(!groups.length) groups.push({other:'',kids:[]});
-    const item=element('li'), lanes=element('div'); lanes.style.cssText='display:flex;align-items:flex-start;justify-content:center;gap:1rem;width:max-content;margin:auto';
-    list.append(item); item.append(lanes);
-    for(const group of groups) {
-      const lane=element('div'); lane.style.cssText='display:flex;flex-direction:column;align-items:center'; lanes.append(lane);
-      const row=element('div'); row.style.cssText='display:flex;align-items:center;width:max-content;margin:auto';
-      row.append(card(member,true)); lane.append(row);
-      if(group.other) {
-        const bridge=element('span',group.record?'Nikah ke-'+group.record.order:(links.get(id).partners.has(group.other)?'Pasangan':'Orang tua'));
-        bridge.style.cssText='width:76px;position:relative;border-top:2px solid #17745a;height:0;text-align:center;color:#175d49;font-size:11px';
-        if(group.kids.length) { const stem=element('i'); stem.style.cssText='position:absolute;left:50%;top:14px;height:120px;border-left:2px solid #94a3b8'; bridge.append(stem); }
-        row.style.overflow='hidden'; row.append(bridge,card(people.get(group.other),true));
-        if(group.record) lane.append(element('small',marriageText(group.record)));
-      } else if(group.name) {
-        const line=element('span','Pasangan'); line.style.cssText='width:76px;border-top:2px solid #17745a;text-align:center;font-size:11px';
-        row.append(line,element('article',group.name,'card'));
+    const item=element('li'); list.append(item);
+    const row=element('div',null,'family-generation');
+    row.style.cssText='display:flex;align-items:center;width:max-content';
+    row.append(card(member,true)); item.append(row);
+    const partners=groups.filter(group=>group.other);
+    const named=String(member.pasangan || '').trim();
+    if(!links.get(id).partners.size && named && !['-','–','—'].includes(named)) partners.push({name:named});
+    if(partners.length) {
+      const bar=element('span'); bar.style.cssText='width:16px;border-top:2px solid #17745a'; row.append(bar);
+      const column=element('div'); column.style.cssText='display:grid'; row.append(column);
+      for(const [index,group] of partners.entries()) {
+        const partner=element('div'); partner.style.cssText='position:relative;display:flex;align-items:center;padding:.2rem 0'; column.append(partner);
+        if(partners.length>1){const spine=element('span'); spine.style.cssText='position:absolute;border-left:2px solid #17745a;left:0;top:'+(index===0?'50%':'0')+';bottom:'+(index===partners.length-1?'50%':'0');partner.append(spine);}
+        const link=element('small',group.other && !links.get(id).partners.has(group.other)?'Orang tua':'Pasangan');
+        link.style.cssText='width:68px;text-align:center;border-top:2px solid #17745a;height:0;font-size:11px;color:#175d49';
+        const box=group.other?card(people.get(group.other),true):element('article',group.name,'card');
+        if(group.record) box.append(element('small',marriageText(group.record)));
+        partner.append(link,box);
       }
-      if(group.kids.length) {
-        if(!group.other) lane.append(element('small','Satu orang tua tercatat'));
-        const sub=element('ul'); lane.append(sub);
-        for(const child of group.kids) queue.push({member:child,list:sub});
-      }
+    }
+    const families=groups.filter(group=>group.kids.length);
+    if(!families.length) continue;
+    if(families.length===1 && (partners.length===0 || (partners.length===1 && families[0].other))) {
+      childrenBelow(item,families[0].kids); continue;
+    }
+    const branches=element('ul'); item.append(branches);
+    for(const group of families) {
+      const branch=element('li'); branches.append(branch);
+      const label=group.other?'Anak '+member.nama+' dan '+people.get(group.other).nama:'Anak '+member.nama+' · satu orang tua tercatat';
+      const caption=element('small',label); caption.style.cssText='padding:.25rem .65rem;border:1px solid #c5dacf;border-radius:.5rem;color:#175d49;background:#eff7f2;max-width:22rem;text-align:center';
+      branch.append(caption); childrenBelow(branch,group.kids);
     }
   }
 }
