@@ -680,15 +680,106 @@ function setupTreeZoom() {
   tree.parentElement.before(controls);
 }
 setupTreeZoom();
-$('pdf').onclick = async () => {
-  const btn = $('pdf'); btn.disabled = true;
+const pdfMode = element('select');
+pdfMode.setAttribute('aria-label','Format PDF F4');
+pdfMode.add(new Option('2 halaman F4 · Seluruh keluarga','all'));
+pdfMode.add(new Option('1 halaman F4 · Cabang yang dibuka','open'));
+$('pdf').before(pdfMode);
+const pdfStatus = element('small'); pdfStatus.setAttribute('role','status'); $('pdf').after(pdfStatus);
+function printFamilies(full) {
+  const blocks = [];
+  for (const row of $('tree').querySelectorAll('.family-generation')) {
+    if (!full && row.closest('[hidden]')) continue;
+    const cards = [...row.querySelectorAll('article')], owner = cards[0];
+    const member = people.get(owner.dataset.memberId);
+    const root = !row.closest('.descendant-panel');
+    for (const host of cards) {
+      const toggle = host.querySelector('.branch-toggle');
+      if (host === owner && !toggle && (cards.length > 1 || !root)) continue;
+      const title = [member.nama];
+      if (host !== owner) title.push(people.get(host.dataset.memberId)?.nama || host.firstChild.textContent);
+      const children = [];
+      if (toggle && (full || toggle.getAttribute('aria-expanded') === 'true')) {
+        const panel = $(toggle.getAttribute('aria-controls'));
+        const list = panel.matches('ul') ? panel : panel.querySelector(':scope > ul');
+        for (const li of list.children) {
+          const child = people.get(li.querySelector(':scope > .family-generation > article').dataset.memberId);
+          children.push((child.anakKe ? 'Anak ke-'+child.anakKe+' · ' : '')+child.nama);
+        }
+      }
+      if (host === owner && !children.length && !root && cards.length === 1) continue;
+      blocks.push({title:title.join('  &  '),children,root});
+    }
+  }
+  return blocks;
+}
+function familyPDF(full) {
+  const groups = printFamilies(full);
+  if (!groups.length) throw Error('Buka diagram setelah data anggota selesai dimuat.');
+  const pdf = new window.jspdf.jsPDF({orientation:'landscape',format:[330,210],unit:'mm',compress:true});
+  const pages = full && groups.length>1 ? 2 : 1;
+  const ancestor = groups.find(g=>g.root)?.title || groups[0].title;
+  // Lay out whole family groups in reading order, balancing columns and pages.
+  const columns = Math.min(groups.length,3*pages);
+  const perPage = Math.ceil(columns/pages);
+  const width = (310-(perPage-1)*5)/perPage;
+  let layouts, buckets, font;
+  for (font=12; ; font*=0.93) {
+    const line = font*0.46;
+    layouts = groups.map(g=>{
+      pdf.setFont('helvetica','bold'); pdf.setFontSize(font);
+      const title=pdf.splitTextToSize(g.title,width-6);
+      pdf.setFont('helvetica','normal');
+      const kids=g.children.map(c=>pdf.splitTextToSize(c,width-11));
+      return {title,kids,height:5+line*(title.length+kids.reduce((n,k)=>n+k.length,0))};
+    });
+    function pack(limit) {
+      const result=[[]]; let height=0;
+      for (const box of layouts) {
+        if (height && height+box.height+2>limit) { result.push([]); height=0; }
+        result[result.length-1].push(box); height+=box.height+2;
+      }
+      return result;
+    }
+    let low=Math.max(...layouts.map(b=>b.height+2)), high=layouts.reduce((h,b)=>h+b.height+2,0);
+    for(let i=0;i<22;i++){ const mid=(low+high)/2; if(pack(mid).length>columns) low=mid; else high=mid; }
+    if(high<=176) { buckets=pack(high+0.001); break; }
+    if(font<5) throw Error('Data terlalu padat. Pilih satu halaman dan buka cabang yang ingin dicetak.');
+  }
+  // Ensure a populated second page even when all groups are equally compact.
+  while(buckets.length<columns) {
+    const at=buckets.findIndex(col=>col.length>1); if(at<0) break;
+    buckets.splice(at+1,0,buckets[at].splice(Math.ceil(buckets[at].length/2)));
+  }
+  for(let page=0; page<pages; page++) {
+    if(page) pdf.addPage([330,210],'landscape');
+    pdf.setTextColor('#234638'); pdf.setFont('helvetica','bold'); pdf.setFontSize(16);
+    pdf.text('Silsilah Keluarga',10,13); pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    pdf.text((page?'Sambungan · ':'Leluhur · ')+ancestor,10,20,{maxWidth:286});
+    pdf.text((page+1)+' / '+pages,320,13,{align:'right'});
+    for(let col=0;col<perPage;col++) {
+      const x=10+col*(width+5); let y=27; const line=font*0.46;
+      for(const box of buckets[page*perPage+col] || []) {
+        pdf.setFillColor('#EAF2EB'); pdf.roundedRect(x,y,width,box.title.length*line+3,1,1,'F');
+        pdf.setFontSize(font); pdf.setFont('helvetica','bold');
+        for(const txt of box.title){ pdf.text(txt,x+3,y+line); y+=line; }
+        y+=3; pdf.setFont('helvetica','normal'); pdf.setDrawColor('#829786');
+        for(const child of box.kids){
+          pdf.line(x+3,y,x+3,y+line*.6); pdf.line(x+3,y+line*.6,x+6,y+line*.6);
+          const top=y; for(const txt of child){ pdf.text(txt,x+8,y+line*.85); y+=line; }
+          if(child!==box.kids[box.kids.length-1]) pdf.line(x+3,top+line*.6,x+3,y);
+        }
+        y+=4;
+      }
+    }
+  }
+  return pdf;
+}
+$('pdf').onclick = () => {
   try {
-    const canvas = await window.html2canvas($('tree'),{scale:2,useCORS:true,backgroundColor:'#EAF2EB',onclone:doc=>{const tree=doc.getElementById('tree'); tree.style.zoom='1'; tree.classList.add('export-tree'); for(const panel of tree.querySelectorAll('.descendant-panel')) panel.hidden=false;}});
-    const pdf = new window.jspdf.jsPDF({orientation:canvas.width>=canvas.height?'landscape':'portrait',unit:'pt',format:'a4'});
-    const size = pdf.internal.pageSize;
-    const scale = Math.min((size.getWidth()-32)/canvas.width,(size.getHeight()-32)/canvas.height);
-    pdf.addImage(canvas.toDataURL('image/png'),'PNG',16,16,canvas.width*scale,canvas.height*scale);
-    pdf.save('SilsilahKu.pdf');
-  } catch { window.print(); } finally { btn.disabled = false; }
+    const pdf=familyPDF(pdfMode.value==='all');
+    pdf.save('SilsilahKu-F4-'+pdf.getNumberOfPages()+'-halaman.pdf');
+    pdfStatus.textContent='PDF F4 siap · '+pdf.getNumberOfPages()+' halaman';
+  } catch(error) { pdfStatus.textContent='Gagal membuat PDF. '+error.message; }
 };
 load();
