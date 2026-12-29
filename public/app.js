@@ -211,6 +211,24 @@ familyStyles.textContent = `
 #tree .found-member {outline:4px solid #946B22;outline-offset:2px}
 `;
 document.head.append(familyStyles);
+function phoneContact(member) {
+  const text = String(member.telepon).trim();
+  const row = element('p','No. telepon/WA: ');
+  let number = text.replace(/[\s().-]/g,'');
+  if (number.startsWith('+')) number = number.slice(1);
+  else if (number.startsWith('00')) number = number.slice(2);
+  else if (number.startsWith('0')) number = '62'+number.slice(1);
+  else if (/^8\d{8,11}$/.test(number)) number = '62'+number;
+  if (/^[1-9]\d{7,14}$/.test(number)) {
+    const link = element('a',text);
+    link.href = 'https://wa.me/'+number;
+    link.target = '_blank'; link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label','Buka WhatsApp '+member.nama+' di '+text);
+    link.style.cssText = 'color:#175d49;text-decoration:underline;font-weight:600';
+    row.append(link);
+  } else row.append(text);
+  return row;
+}
 function card(member, compact) {
   const box = element('article',null,'card');
   if (compact) {
@@ -235,7 +253,7 @@ function card(member, compact) {
   appendFamily(box,member,compact);
   box.append(element('p','Domisili: '+(member.alamatDomisili || '–')));
   if (!compact) {
-    if (member.telepon) box.append(element('p','No. telepon/WA: '+member.telepon));
+    if (member.telepon) box.append(phoneContact(member));
     for(const spouse of links.get(String(member.id)).partners) {
       const record=marriages.get(pairKey(String(member.id),spouse));
       if(record) box.append(element('p',people.get(spouse).nama+' · '+marriageText(record)));
