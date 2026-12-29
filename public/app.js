@@ -704,11 +704,11 @@ function printFamilies(full) {
         const list = panel.matches('ul') ? panel : panel.querySelector(':scope > ul');
         for (const li of list.children) {
           const child = people.get(li.querySelector(':scope > .family-generation > article').dataset.memberId);
-          children.push((child.anakKe ? 'Anak ke-'+child.anakKe+' · ' : '')+child.nama);
+          children.push(child.nama);
         }
       }
       if (host === owner && !children.length && !root && cards.length === 1) continue;
-      blocks.push({title:title.join('  &  '),children,root});
+      blocks.push({names:title,children,root});
     }
   }
   return blocks;
@@ -718,20 +718,27 @@ function familyPDF(full) {
   if (!groups.length) throw Error('Buka diagram setelah data anggota selesai dimuat.');
   const pdf = new window.jspdf.jsPDF({orientation:'landscape',format:[330,210],unit:'mm',compress:true});
   const pages = full && groups.length>1 ? 2 : 1;
-  const ancestor = groups.find(g=>g.root)?.title || groups[0].title;
+  const ancestor = (groups.find(g=>g.root) || groups[0]).names.join(' & ');
+  const margin=16, pageWidth=pdf.internal.pageSize.getWidth(), pageHeight=pdf.internal.pageSize.getHeight();
+  pdf.setFontSize(10);
+  const header=pdf.splitTextToSize(ancestor,pageWidth-2*margin-20);
+  const contentTop=margin+10+header.length*4.5;
+  const available=pageHeight-margin-contentTop;
   // Lay out whole family groups in reading order, balancing columns and pages.
   const columns = Math.min(groups.length,3*pages);
   const perPage = Math.ceil(columns/pages);
-  const width = (310-(perPage-1)*5)/perPage;
+  const width = (pageWidth-2*margin-(perPage-1)*5)/perPage;
   let layouts, buckets, font;
   for (font=12; ; font*=0.93) {
     const line = font*0.46;
     layouts = groups.map(g=>{
       pdf.setFont('helvetica','bold'); pdf.setFontSize(font);
-      const title=pdf.splitTextToSize(g.title,width-6);
+      const cell=(width-(g.names.length-1)*4)/g.names.length;
+      const names=g.names.map(name=>pdf.splitTextToSize(String(name),cell-5));
+      const headHeight=Math.max(...names.map(lines=>lines.length))*line+3;
       pdf.setFont('helvetica','normal');
       const kids=g.children.map(c=>pdf.splitTextToSize(c,width-11));
-      return {title,kids,height:5+line*(title.length+kids.reduce((n,k)=>n+k.length,0))};
+      return {names,cell,kids,headHeight,height:headHeight+2+line*kids.reduce((n,k)=>n+k.length,0)};
     });
     function pack(limit) {
       const result=[[]]; let height=0;
@@ -743,7 +750,7 @@ function familyPDF(full) {
     }
     let low=Math.max(...layouts.map(b=>b.height+2)), high=layouts.reduce((h,b)=>h+b.height+2,0);
     for(let i=0;i<22;i++){ const mid=(low+high)/2; if(pack(mid).length>columns) low=mid; else high=mid; }
-    if(high<=176) { buckets=pack(high+0.001); break; }
+    if(high<=available-0.01) { buckets=pack(high+0.001); break; }
     if(font<5) throw Error('Data terlalu padat. Pilih satu halaman dan buka cabang yang ingin dicetak.');
   }
   // Ensure a populated second page even when all groups are equally compact.
@@ -754,16 +761,21 @@ function familyPDF(full) {
   for(let page=0; page<pages; page++) {
     if(page) pdf.addPage([330,210],'landscape');
     pdf.setTextColor('#234638'); pdf.setFont('helvetica','bold'); pdf.setFontSize(16);
-    pdf.text('Silsilah Keluarga',10,13); pdf.setFontSize(10); pdf.setFont('helvetica','normal');
-    pdf.text((page?'Sambungan · ':'Leluhur · ')+ancestor,10,20,{maxWidth:286});
-    pdf.text((page+1)+' / '+pages,320,13,{align:'right'});
+    pdf.text('Silsilah Keluarga',margin,margin+2); pdf.setFontSize(10); pdf.setFont('helvetica','normal');
+    header.forEach((text,i)=>pdf.text(text,margin,margin+8+i*4.5));
+    pdf.text((page+1)+' / '+pages,pageWidth-margin,margin+2,{align:'right'});
     for(let col=0;col<perPage;col++) {
-      const x=10+col*(width+5); let y=27; const line=font*0.46;
+      const x=margin+col*(width+5); let y=contentTop; const line=font*0.46;
       for(const box of buckets[page*perPage+col] || []) {
-        pdf.setFillColor('#EAF2EB'); pdf.roundedRect(x,y,width,box.title.length*line+3,1,1,'F');
-        pdf.setFontSize(font); pdf.setFont('helvetica','bold');
-        for(const txt of box.title){ pdf.text(txt,x+3,y+line); y+=line; }
-        y+=3; pdf.setFont('helvetica','normal'); pdf.setDrawColor('#829786');
+        if(y+box.height>pageHeight-margin+0.01) throw Error('Kelompok keluarga melewati batas cetak.');
+        pdf.setFontSize(font); pdf.setFont('helvetica','bold'); pdf.setDrawColor('#829786');
+        box.names.forEach((lines,i)=>{
+          const left=x+i*(box.cell+4);
+          if(i) pdf.line(left-4,y+box.headHeight/2,left,y+box.headHeight/2);
+          pdf.setFillColor('#EAF2EB'); pdf.roundedRect(left,y,box.cell,box.headHeight,1,1,'F');
+          lines.forEach((text,j)=>pdf.text(text,left+box.cell/2,y+line*(j+1),{align:'center'}));
+        });
+        y+=box.headHeight; pdf.setFont('helvetica','normal'); pdf.setDrawColor('#829786');
         for(const child of box.kids){
           pdf.line(x+3,y,x+3,y+line*.6); pdf.line(x+3,y+line*.6,x+6,y+line*.6);
           const top=y; for(const txt of child){ pdf.text(txt,x+8,y+line*.85); y+=line; }
@@ -778,7 +790,7 @@ function familyPDF(full) {
 $('pdf').onclick = () => {
   try {
     const pdf=familyPDF(pdfMode.value==='all');
-    pdf.save('SilsilahKu-F4-'+pdf.getNumberOfPages()+'-halaman.pdf');
+    pdf.save('SilsilahKu-Nama-Pasangan-F4-'+pdf.getNumberOfPages()+'-halaman.pdf');
     pdfStatus.textContent='PDF F4 siap · '+pdf.getNumberOfPages()+' halaman';
   } catch(error) { pdfStatus.textContent='Gagal membuat PDF. '+error.message; }
 };
